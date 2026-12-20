@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.3.6/Your-Code-v0.3.6.zip"><b>下载 v0.3.6 前端 ZIP</b></a> |
+  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.3.7/Your-Code-v0.3.7.zip"><b>下载 v0.3.7 前端 ZIP</b></a> |
   <a href="https://github.com/iccsPr1nce/your-code/releases">版本记录</a> |
   <a href="WORKSPACE-UI.md">使用指南</a> |
   <a href="#从源码构建">从源码构建</a> |
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.3.6"><img src="https://img.shields.io/badge/Release-v0.3.6-0d9488" alt="Release v0.3.6" /></a>
+  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.3.7"><img src="https://img.shields.io/badge/Release-v0.3.7-0d9488" alt="Release v0.3.7" /></a>
   <a href="https://github.com/pingdotgg/t3code/tree/v0.1.16"><img src="https://img.shields.io/badge/T3%20Code-v0.1.16-334155" alt="Based on T3 Code v0.1.16" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb" alt="MIT License" /></a>
 </p>
@@ -94,7 +94,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.3.6.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.6/Your-Code-v0.3.6.zip)**，完整解压到一个长期保留的目录。
+1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.3.7.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.7/Your-Code-v0.3.7.zip)**，完整解压到一个长期保留的目录。
 2. 先保存还没发送的草稿，在支持自定义前端的 T3 Code 桌面版里打开 **View → Use Custom Frontend…**（Windows 按 `Alt` 显示菜单，macOS 用顶部菜单）。
 3. 选中直接包含 `index.html` 和 `assets` 的文件夹。自定义前端能访问客户端的数据和功能，确认来源可信后再点 **Trust and Use**。
 4. 打开 **设置 → 前端强化** 按需调整开关。所有偏好只存在本机，发行包不带任何个人配置。
@@ -104,7 +104,7 @@
 
 ## Quick start
 
-Download **[Your-Code-v0.3.6.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.6/Your-Code-v0.3.6.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.16`.
+Download **[Your-Code-v0.3.7.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.7/Your-Code-v0.3.7.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.16`.
 
 ## 工作原理与自定义
 
