@@ -1,11 +1,11 @@
-# Your Code v0.3.6
+# Your Code v0.3.7
 
 基于 T3 Code v0.1.16 的非官方前端，与 T3 Tools, Inc. 无隶属关系，未经其背书，也不由其维护。
 
 ## 启用与恢复
 
 1. 保存尚未发送的草稿。Windows 桌面端按 Alt，macOS 使用顶部菜单，选择 View → Use Custom Frontend…。
-2. 选择包含 index.html 的目录 `Your-Code-v0.3.6`，确认来源后选择 Trust and Use。首次切换会重载窗口。
+2. 选择包含 index.html 的目录 `Your-Code-v0.3.7`，确认来源后选择 Trust and Use。首次切换会重载窗口。
 3. 打开「设置 → 前端强化」。各项立即生效，保存在本机。关闭总开关可以保留各项偏好并隐藏新增界面。
 4. 要卸载这次界面选择，使用「切回官方前端」或 Alt → View → Restore Bundled Frontend。即使页面无法正常启动，桌面菜单仍可用。
 

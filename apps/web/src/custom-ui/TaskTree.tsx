@@ -1,6 +1,12 @@
 import { unreadResult } from "./notifications";
 import { useUiStateStore } from "~/uiStateStore";
-import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from "~/components/ui/popover";
+import {
+  Popover,
+  PopoverClose,
+  PopoverTrigger,
+  PopoverPopup,
+  PopoverTitle,
+} from "~/components/ui/popover";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -20,7 +26,8 @@ import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { Bot, Pin, MessagesSquare } from "lucide-react";
-import { use } from "react";
+import { use, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -65,7 +72,7 @@ type Kind = "chat" | "agent";
 export type TaskMenuState = { kind: Kind; pinned: boolean } | null;
 interface Props {
   menu: TaskMenuState;
-  setMenu: (value: TaskMenuState) => void;
+  setMenu: Dispatch<SetStateAction<TaskMenuState>>;
   parent: ScopedThreadRef;
   current: boolean;
   running: number;
@@ -118,6 +125,32 @@ function Tasks({
   const projection = useQuietThreadProjection(agentRef)?.projection;
   const hidden = useHiddenThreadKeys();
   const reopened = useReopenedRemoteTasks(agentRef);
+  // A click-open popover can ignore hover during its exit transition. Schedule
+  // previews from pointer entry instead, sharing one timer between both menus.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelTimer = useStableCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard pending pointer timers when the task controls unmount
+  useEffect(() => cancelTimer, [cancelTimer]);
+  const preview = (kind: Kind, trigger: HTMLElement) => {
+    cancelTimer();
+    if (menu?.pinned || menu?.kind === kind) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      if (!trigger.isConnected || !trigger.matches(":hover")) return;
+      setMenu((current) => (current?.pinned ? current : { kind, pinned: false }));
+    }, 160);
+  };
+  const leave = () => {
+    cancelTimer();
+    if (!menu || menu.pinned) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setMenu((current) => (current === menu ? null : current));
+    }, 140);
+  };
   if (!chats.length && !(agents && (running || descendants.length || projection?.subagents.length)))
     return null;
   const rows: Row[] = chats.map((chat) => ({
@@ -183,7 +216,6 @@ function Tasks({
   const total = rows.length + unlisted;
   if (!total) return null;
   const open = (id: ThreadId | null) => {
-    setMenu(null);
     if (id === null) {
       openAgents();
       return;
@@ -211,25 +243,26 @@ function Tasks({
     return (
       <Popover
         open={expanded}
+        modal={false}
         onOpenChange={(next, event) => {
-          if (event.reason === "trigger-hover" && menu?.pinned) {
-            event.cancel();
-            return;
-          }
           if (event.reason === "trigger-press") {
-            // A slow click after hover would otherwise dismiss the preview.
+            cancelTimer();
             if (expanded && !pinned && !next) event.cancel();
             setMenu(pinned ? null : { kind, pinned: true });
             return;
           }
-          if (next) setMenu({ kind, pinned: false });
-          else if (expanded) setMenu(null);
+          if (!next && expanded) {
+            cancelTimer();
+            setMenu((current) => (current?.kind === kind ? null : current));
+          }
         }}
       >
         <PopoverTrigger
-          openOnHover={!menu?.pinned}
-          delay={160}
-          closeDelay={140}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "touch" && event.buttons === 0)
+              preview(kind, event.currentTarget);
+          }}
+          onPointerLeave={leave}
           render={
             <button
               type="button"
@@ -279,6 +312,9 @@ function Tasks({
           width="md"
           sideOffset={4}
           initialFocus={false}
+          finalFocus={false}
+          onPointerEnter={expanded ? cancelTimer : undefined}
+          onPointerLeave={expanded ? leave : undefined}
           data-task-menu={kind}
           data-pinned={pinned ? "true" : "false"}
         >
@@ -313,12 +349,16 @@ function Tasks({
           </div>
           <div className="max-h-[min(45vh,22rem)] overflow-y-auto overscroll-contain border-t border-border pt-1">
             {items.map((row) => (
-              <button
-                type="button"
+              <PopoverClose
                 key={row.key}
                 onClick={() => open(row.id)}
-                style={{ paddingInlineStart: 5 + Math.min(row.depth, 3) * 10 }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pe-1 text-start text-xs hover:bg-accent focus-visible:bg-accent"
+                render={
+                  <button
+                    type="button"
+                    style={{ paddingInlineStart: 5 + Math.min(row.depth, 3) * 10 }}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pe-1 text-start text-xs hover:bg-accent focus-visible:bg-accent"
+                  />
+                }
               >
                 <Icon className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 line-clamp-2 wrap-anywhere">{row.name}</span>
@@ -333,17 +373,21 @@ function Tasks({
                 >
                   {row.unread ? copy.unread : copy.status[row.state]}
                 </span>
-              </button>
+              </PopoverClose>
             ))}
             {extra > 0 && (
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-center gap-1.5 rounded-md p-1 text-xs hover:bg-accent"
+              <PopoverClose
+                render={
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center gap-1.5 rounded-md p-1 text-xs hover:bg-accent"
+                  />
+                }
                 onClick={() => open(null)}
               >
                 <Bot className="size-3.5" />
                 {copy.more} · {extra}
-              </button>
+              </PopoverClose>
             )}
           </div>
         </PopoverPopup>
