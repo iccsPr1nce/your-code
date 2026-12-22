@@ -102,3 +102,85 @@ it("pins a specific window, reveals hidden chips on pin, and falls back when a p
   expect(stalePinned.highest?.id).toBe("3p-weekly");
   expect(stalePinned.selected.map((r) => r.id)).toEqual(["gemini-5h", "3p-weekly"]);
 });
+
+it("prioritizes current agent chips first while respecting hidden chips and relative order", () => {
+  const empty = { usagePinnedWindows: {}, usageHiddenChips: [] };
+  const chipA = {
+    key: "codex:host-a",
+    driver: "codex",
+    readings: [{ id: "primary", kind: "session" as const, used: 20 }],
+  };
+  const chipB = {
+    key: "claudeAgent:host-b",
+    driver: "claudeAgent",
+    isCurrent: true,
+    readings: [{ id: "five_hour", kind: "session" as const, used: 10 }],
+  };
+  const chipC = {
+    key: "antigravity:host-a",
+    driver: "antigravity",
+    readings: [{ id: "gemini-5h", kind: "session" as const, used: 50 }],
+  };
+  const chipD = {
+    key: "claudeAgent:host-c",
+    driver: "claudeAgent",
+    isCurrent: true,
+    readings: [{ id: "five_hour", kind: "session" as const, used: 30 }],
+  };
+
+  expect(applyUsageBarSelection([chipA, chipB, chipC, chipD], empty).map((c) => c.key)).toEqual([
+    chipB.key,
+    chipD.key,
+    chipA.key,
+    chipC.key,
+  ]);
+
+  const hiddenB = toggleHiddenUsageChip(empty, usageChipStorageKey(chipB));
+  expect(applyUsageBarSelection([chipA, chipB, chipC, chipD], hiddenB).map((c) => c.key)).toEqual([
+    chipD.key,
+    chipA.key,
+    chipC.key,
+  ]);
+});
+
+it("matches readings to the active model bucket while letting pinnedWindowId override", () => {
+  const antigravity = {
+    key: "antigravity:acct",
+    driver: "antigravity",
+    readings: [
+      { id: "gemini-5h", kind: "session" as const, label: "Gemini · 5h", used: 12 },
+      { id: "gemini-weekly", kind: "weekly" as const, label: "Gemini · Weekly", used: 40 },
+      { id: "3p-5h", kind: "session" as const, label: "Claude/GPT · 5h", used: 5 },
+      { id: "3p-weekly", kind: "weekly" as const, label: "Claude/GPT · Weekly", used: 95 },
+    ],
+  };
+  expect(
+    resolveUsageChipReadings({ ...antigravity, activeModel: "gemini-2.5-pro" }).highest?.id,
+  ).toBe("gemini-weekly");
+  expect(
+    resolveUsageChipReadings({ ...antigravity, activeModel: "claude-opus-4-6" }).highest?.id,
+  ).toBe("3p-weekly");
+  expect(
+    resolveUsageChipReadings({
+      ...antigravity,
+      activeModel: "claude-opus-4-6",
+      pinnedWindowId: "gemini-5h",
+    }).highest?.id,
+  ).toBe("gemini-5h");
+
+  const cursor = {
+    key: "cursor:acct",
+    driver: "cursor",
+    readings: [
+      { id: "totalPercentUsed", kind: "monthly" as const, used: 70 },
+      { id: "autoPercentUsed", kind: "monthly" as const, used: 15 },
+      { id: "apiPercentUsed", kind: "monthly" as const, used: 88 },
+    ],
+  };
+  expect(resolveUsageChipReadings({ ...cursor, activeModel: "auto" }).highest?.id).toBe(
+    "autoPercentUsed",
+  );
+  expect(resolveUsageChipReadings({ ...cursor, activeModel: "claude-sonnet-4" }).highest?.id).toBe(
+    "apiPercentUsed",
+  );
+});
