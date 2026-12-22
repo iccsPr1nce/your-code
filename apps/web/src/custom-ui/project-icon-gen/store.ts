@@ -3,6 +3,8 @@
  * Pure TypeScript with zero T3 runtime imports so state modules and UI can both import it cleanly.
  */
 
+import { isManagedAiIconPath } from "./serverSyncHelpers";
+
 export const ICON_DB_NAME = "your-code:ai-project-icons";
 export const ICON_DB_VERSION = 1;
 export const ICON_STORE_NAME = "icons";
@@ -48,6 +50,7 @@ export interface StoredProjectIcon {
   readonly protocol: string;
   readonly model: string;
   readonly createdAt: number;
+  readonly syncedFaviconPath?: string | null | undefined;
 }
 
 export interface ProjectIconStatus {
@@ -290,6 +293,7 @@ async function hydrateFromDb(): Promise<void> {
           protocol: rec.protocol ?? "",
           model: rec.model ?? "",
           createdAt: typeof rec.createdAt === "number" ? rec.createdAt : 0,
+          syncedFaviconPath: typeof rec.syncedFaviconPath === "string" ? rec.syncedFaviconPath : null,
         });
         changed = true;
       }
@@ -422,6 +426,9 @@ export function registerRepoFaviconChecker(fn: ((project: ProjectLike) => boolea
 
 export function hasRepoFavicon(project: ProjectLike | null | undefined): boolean {
   if (!project || typeof project !== "object") return false;
+  if (isManagedAiIconPath(project.faviconPath)) {
+    return false;
+  }
   if (typeof project.faviconPath === "string" && project.faviconPath.trim().length > 0) {
     return true;
   }
@@ -513,6 +520,7 @@ export async function saveProjectIcon(
     readonly environmentId?: string | null;
     readonly workspaceRoot?: string | null;
     readonly createdAt?: number;
+    readonly syncedFaviconPath?: string | null;
   },
 ): Promise<StoredProjectIcon[]> {
   const list = normalizeTargetList(targets);
@@ -534,6 +542,7 @@ export async function saveProjectIcon(
       protocol: recordData.protocol ?? "",
       model: recordData.model ?? "",
       createdAt: now,
+      syncedFaviconPath: recordData.syncedFaviconPath ?? null,
     };
     iconsMap.set(key, record);
     statusMap.delete(key);
@@ -562,6 +571,22 @@ export async function deleteProjectIcon(targets: TargetInput): Promise<void> {
   if (keys.length > 0) {
     await idbDeleteKeys(keys);
   }
+}
+
+export async function markProjectIconSynced(
+  key: string,
+  faviconPath: string | null,
+): Promise<void> {
+  if (!key) return;
+  const existing = iconsMap.get(key);
+  if (!existing) return;
+  const updated: StoredProjectIcon = {
+    ...existing,
+    syncedFaviconPath: faviconPath,
+  };
+  iconsMap.set(key, updated);
+  bumpStore();
+  await idbPutRecords([updated]);
 }
 
 export async function clearAllProjectIcons(): Promise<void> {

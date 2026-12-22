@@ -20,9 +20,15 @@ import {
   handleProjectsSnapshot,
   registerCodexImageGenerator,
   registerCodexStatusReader,
+  registerServerIconClear,
+  registerServerIconSync,
   registerToastHandler,
 } from "./generator";
 import { getIconGenCopy } from "./i18n";
+import {
+  clearSyncedProjectIconFromServer,
+  syncProjectIconToServer,
+} from "./serverSyncBridge";
 import {
   notifyCodexStatusChanged,
   setEnhancementsEnabled,
@@ -51,6 +57,8 @@ export function ProjectIconWatcher() {
     });
     registerCodexImageGenerator(generateIconViaCodex);
     registerCodexStatusReader(getCodexStatus);
+    registerServerIconSync(syncProjectIconToServer);
+    registerServerIconClear(clearSyncedProjectIconFromServer);
     const unsubCodex = subscribeCodexProviders(() => {
       notifyCodexStatusChanged();
     });
@@ -62,6 +70,8 @@ export function ProjectIconWatcher() {
       registerToastHandler(null);
       registerCodexImageGenerator(null);
       registerCodexStatusReader(null);
+      registerServerIconSync(null);
+      registerServerIconClear(null);
     };
   }, []);
 

@@ -38,12 +38,17 @@ import {
   generateMissingProjectIcons,
   generateProjectIcon,
   getMissingIconProjects,
+  getUnsyncedIconEntries,
+  removeAllProjectIcons,
+  removeProjectIcon,
+  syncSingleStoredIcon,
+  syncStoredProjectIcons,
   testGenerateIcon,
 } from "./generator";
 import { getIconGenCopy } from "./i18n";
+import { isProjectIconSynced } from "./serverSyncHelpers";
 import {
-  clearAllProjectIcons,
-  deleteProjectIcon,
+  buildProjectIconKey,
   getStoreSnapshot,
   subscribeStore,
   type StoredProjectIcon,
@@ -73,6 +78,12 @@ export function ProjectIconGenSettingsSection() {
     completed: 0,
     total: 0,
   });
+  const [syncState, setSyncState] = useState({
+    running: false,
+    completed: 0,
+    total: 0,
+  });
+  const [syncingKeys, setSyncingKeys] = useState<ReadonlySet<string>>(() => new Set());
 
   const copy = getIconGenCopy(locale);
   const masterEnabled = Boolean(enhancements.enabled);
@@ -100,6 +111,10 @@ export function ProjectIconGenSettingsSection() {
 
   const missingProjects = useMemo(
     () => getMissingIconProjects(projects, config, snapshot),
+    [projects, config, snapshot],
+  );
+  const unsyncedEntries = useMemo(
+    () => getUnsyncedIconEntries(projects, config, snapshot),
     [projects, config, snapshot],
   );
   const storedIcons = snapshot.allIcons;
@@ -148,6 +163,37 @@ export function ProjectIconGenSettingsSection() {
       });
     } finally {
       setBatchState({ running: false, completed: 0, total: 0 });
+    }
+  };
+
+  const handleBatchSync = async () => {
+    setSyncState({ running: true, completed: 0, total: unsyncedEntries.length });
+    try {
+      await syncStoredProjectIcons(projects, {
+        locale,
+        onProgress: ({ completed, total }) => {
+          setSyncState({ running: true, completed, total });
+        },
+      });
+    } finally {
+      setSyncState({ running: false, completed: 0, total: 0 });
+    }
+  };
+
+  const handleSyncSingle = async (item: StoredProjectIcon) => {
+    setSyncingKeys((prev) => {
+      const next = new Set(prev);
+      next.add(item.key);
+      return next;
+    });
+    try {
+      await syncSingleStoredIcon(item, projects, { locale });
+    } finally {
+      setSyncingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(item.key);
+        return next;
+      });
     }
   };
 
@@ -222,6 +268,19 @@ export function ProjectIconGenSettingsSection() {
             checked={config.overwriteRepoFavicon}
             disabled={controlsDisabled}
             onCheckedChange={(checked) => updateConfig({ overwriteRepoFavicon: Boolean(checked) })}
+          />
+        }
+      />
+      <SettingsRow
+        devicePreference
+        title={copy.syncToServer}
+        description={copy.syncToServerDesc}
+        control={
+          <Switch
+            aria-label={copy.syncToServer}
+            checked={config.syncToServer}
+            disabled={controlsDisabled}
+            onCheckedChange={(checked) => updateConfig({ syncToServer: Boolean(checked) })}
           />
         }
       />
@@ -437,6 +496,19 @@ export function ProjectIconGenSettingsSection() {
                 ? copy.batchRunning(batchState.completed, batchState.total)
                 : copy.batchGenerate(missingProjects.length)}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              disabled={controlsDisabled || syncState.running || unsyncedEntries.length === 0}
+              onClick={() => {
+                void handleBatchSync();
+              }}
+            >
+              {syncState.running
+                ? copy.syncRunning(syncState.completed, syncState.total)
+                : copy.syncStoredButton(unsyncedEntries.length)}
+            </Button>
           </div>
         }
       >
@@ -470,7 +542,7 @@ export function ProjectIconGenSettingsSection() {
               type="button"
               disabled={!masterEnabled}
               onClick={() => {
-                void clearAllProjectIcons();
+                void removeAllProjectIcons(projects);
               }}
             >
               {copy.clearAll}
@@ -478,50 +550,85 @@ export function ProjectIconGenSettingsSection() {
           }
         >
           <div className="grid grid-cols-1 gap-2 pb-2 sm:grid-cols-2">
-            {storedIcons.map((item) => (
-              <div
-                key={item.key}
-                className="flex items-center gap-2.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2"
-              >
-                <img
-                  src={item.dataUrl}
-                  alt=""
-                  className="size-8 shrink-0 rounded-[25%] object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-xs font-medium text-foreground">
-                    {item.title || extractFolderName(item.workspaceRoot) || item.key}
-                  </div>
-                  {item.workspaceRoot ? (
-                    <div className="truncate text-[11px] text-muted-foreground">
-                      {item.workspaceRoot}
+            {storedIcons.map((item) => {
+              const matchedProject =
+                projects.find(
+                  (p) =>
+                    (item.environmentId &&
+                      item.projectId &&
+                      p.environmentId === item.environmentId &&
+                      p.id === item.projectId) ||
+                    buildProjectIconKey(p) === item.key,
+                ) ?? null;
+              const isSynced = isProjectIconSynced(item, matchedProject);
+              const isSyncing = syncingKeys.has(item.key);
+              const canSync = Boolean(matchedProject && !isSynced && !matchedProject.projectIcon);
+
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center gap-2.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2"
+                >
+                  <img
+                    src={item.dataUrl}
+                    alt=""
+                    className="size-8 shrink-0 rounded-[25%] object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {item.title || extractFolderName(item.workspaceRoot) || item.key}
+                      </span>
+                      {matchedProject ? (
+                        <Badge variant={isSynced ? "secondary" : "outline"} className="shrink-0">
+                          {isSynced ? copy.syncedBadge : copy.localOnlyBadge}
+                        </Badge>
+                      ) : null}
                     </div>
-                  ) : null}
+                    {item.workspaceRoot ? (
+                      <div className="truncate text-[11px] text-muted-foreground">
+                        {item.workspaceRoot}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canSync ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        type="button"
+                        disabled={controlsDisabled || isSyncing || syncState.running}
+                        onClick={() => {
+                          void handleSyncSingle(item);
+                        }}
+                      >
+                        {isSyncing ? copy.syncOneLoading : copy.syncOneButton}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      type="button"
+                      disabled={controlsDisabled || !usable}
+                      onClick={() => handleRegenerateStored(item)}
+                    >
+                      {copy.regenerateButton}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      type="button"
+                      disabled={!masterEnabled}
+                      onClick={() => {
+                        void removeProjectIcon([item.key], projects);
+                      }}
+                    >
+                      {copy.deleteOne}
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    type="button"
-                    disabled={controlsDisabled || !usable}
-                    onClick={() => handleRegenerateStored(item)}
-                  >
-                    {copy.regenerateButton}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    type="button"
-                    disabled={!masterEnabled}
-                    onClick={() => {
-                      void deleteProjectIcon([item.key]);
-                    }}
-                  >
-                    {copy.deleteOne}
-                  </Button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </SettingsRow>
       ) : null}

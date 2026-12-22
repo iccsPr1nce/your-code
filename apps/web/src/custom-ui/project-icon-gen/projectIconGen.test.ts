@@ -26,21 +26,38 @@ import {
 import {
   generateMissingProjectIcons,
   generateProjectIcon,
+  getUnsyncedIconEntries,
   handleProjectsSnapshot,
   registerCodexImageGenerator,
   registerCodexStatusReader,
+  registerServerIconClear,
+  registerServerIconSync,
+  removeAllProjectIcons,
+  removeProjectIcon,
   resetGeneratorForTests,
+  syncStoredProjectIcons,
 } from "./generator";
 import { generateIconImage, type FetchLike } from "./imageProviders";
+import {
+  buildIconSyncScript,
+  computeSyncedIconPaths,
+  isManagedAiIconPath,
+  isProjectIconSynced,
+  parseImageDataUrl,
+  wrapBase64Lines,
+} from "./serverSyncHelpers";
 import {
   INTERNAL_THREAD_TITLE_PREFIX,
   buildProjectIconKey,
   getStoreSnapshot,
+  hasRepoFavicon,
   isInternalIconGenThread,
   lookupProjectIcon,
   lookupProjectStatus,
   markProjectCreated,
+  markProjectIconSynced,
   registerInternalThreadId,
+  registerRepoFaviconChecker,
   resetStoreForTests,
   saveProjectIcon,
   setProjectStatus,
@@ -533,5 +550,302 @@ describe("project-icon-gen generator", () => {
     updateConfig({ protocol: "openai-images", apiKey: "" });
     const missingKey = await generateProjectIcon(oldProject, { silent: true });
     expect(missingKey).toEqual({ ok: false, reason: "missing-config" });
+  });
+});
+
+describe("project-icon-gen server sync helpers", () => {
+  it("recognizes managed AI icon paths and rejects repository or traversal paths", () => {
+    expect(isManagedAiIconPath("/Users/dev/.t3/your-code-icons/yc-icon-abc123def456-01234567.png")).toBe(
+      true,
+    );
+    expect(
+      isManagedAiIconPath("C:\\Users\\dev\\.t3\\your-code-icons\\yc-icon-abc123def456-01234567.webp"),
+    ).toBe(true);
+    expect(isManagedAiIconPath("/home/dev/demo-project/src/favicon.ico")).toBe(false);
+    expect(isManagedAiIconPath("/tmp/../your-code-icons/yc-icon-abc123def456-01234567.png")).toBe(
+      false,
+    );
+    expect(isManagedAiIconPath(null)).toBe(false);
+  });
+
+  it("parses supported raster image data URLs and wraps base64 lines cleanly", () => {
+    expect(parseImageDataUrl(`data:image/png;base64,${TINY_PNG_B64}`)).toEqual({
+      mimeType: "image/png",
+      extension: "png",
+      base64: TINY_PNG_B64,
+    });
+    expect(parseImageDataUrl("data:image/jpeg;base64, /9j/4AAQ\nSkZJRg== ")).toEqual({
+      mimeType: "image/jpeg",
+      extension: "jpg",
+      base64: "/9j/4AAQSkZJRg==",
+    });
+    expect(parseImageDataUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
+    expect(parseImageDataUrl("not-a-data-url")).toBeNull();
+
+    const wrapped = wrapBase64Lines("A".repeat(160), 76);
+    expect(wrapped).toBe(`${"A".repeat(76)}\n${"A".repeat(76)}\n${"A".repeat(8)}\n`);
+  });
+
+  it("computes deterministic sibling paths for POSIX and Windows scratch roots", () => {
+    const posixA = computeSyncedIconPaths({
+      scratchWorkspaceRoot: "/Users/dev/.t3/scratch/",
+      projectKey: "local:/work/app",
+      contentBase64: "AAAA",
+      extension: "png",
+    });
+    const posixB = computeSyncedIconPaths({
+      scratchWorkspaceRoot: "/Users/dev/.t3/scratch",
+      projectKey: "local:/work/app",
+      contentBase64: "AAAA",
+      extension: "png",
+    });
+    const posixChanged = computeSyncedIconPaths({
+      scratchWorkspaceRoot: "/Users/dev/.t3/scratch",
+      projectKey: "local:/work/app",
+      contentBase64: "BBBB",
+      extension: "png",
+    });
+    expect(posixA).toEqual(posixB);
+    expect(posixA.isWindows).toBe(false);
+    expect(posixA.dirRelativeToScratch).toBe("../your-code-icons");
+    expect(posixA.dirAbsolutePath).toBe("/Users/dev/.t3/your-code-icons");
+    expect(posixA.fileAbsolutePath).toMatch(
+      /^\/Users\/dev\/\.t3\/your-code-icons\/yc-icon-[0-9a-f]{12}-[0-9a-f]{8}\.png$/,
+    );
+    expect(posixChanged.fileName).not.toBe(posixA.fileName);
+    expect(posixChanged.filePrefixForProject).toBe(posixA.filePrefixForProject);
+    expect(isManagedAiIconPath(posixA.fileAbsolutePath)).toBe(true);
+
+    const win = computeSyncedIconPaths({
+      scratchWorkspaceRoot: "C:\\Users\\dev\\.t3\\scratch\\",
+      projectKey: "win:C:\\work\\app",
+      contentBase64: "AAAA",
+      extension: "png",
+    });
+    expect(win.isWindows).toBe(true);
+    expect(win.dirRelativeToScratch).toBe("..\\your-code-icons");
+    expect(win.dirAbsolutePath).toBe("C:\\Users\\dev\\.t3\\your-code-icons");
+    expect(win.fileAbsolutePath.startsWith("C:\\Users\\dev\\.t3\\your-code-icons\\yc-icon-")).toBe(
+      true,
+    );
+    expect(isManagedAiIconPath(win.fileAbsolutePath)).toBe(true);
+
+    const rootFallback = computeSyncedIconPaths({
+      scratchWorkspaceRoot: "/",
+      projectKey: "local:/",
+      contentBase64: "AAAA",
+      extension: "png",
+    });
+    expect(rootFallback.dirRelativeToScratch).toBe("your-code-icons");
+    expect(rootFallback.dirAbsolutePath).toBe("/your-code-icons");
+  });
+
+  it("builds valid POSIX and Windows decoder scripts and rejects unsafe inputs", () => {
+    const posix = buildIconSyncScript({
+      isWindows: false,
+      token: "abc1234567",
+      b64RelativePath: ".yc-icon-tmp/abc1234567.b64",
+      scriptRelativePath: ".yc-icon-tmp/abc1234567.sh",
+      dirRelativeToScratch: "../your-code-icons",
+      fileName: "yc-icon-0123456789ab-cdef0123.png",
+      filePrefixForProject: "yc-icon-0123456789ab-",
+    });
+    expect(posix.scriptContents).toContain("base64 -d");
+    expect(posix.scriptContents).toContain("base64 -D");
+    expect(posix.terminalCommand).toBe(" sh .yc-icon-tmp/abc1234567.sh; exit\r");
+
+    const win = buildIconSyncScript({
+      isWindows: true,
+      token: "abc1234567",
+      b64RelativePath: ".yc-icon-tmp/abc1234567.b64",
+      scriptRelativePath: ".yc-icon-tmp/abc1234567.ps1",
+      dirRelativeToScratch: "..\\your-code-icons",
+      fileName: "yc-icon-0123456789ab-cdef0123.png",
+      filePrefixForProject: "yc-icon-0123456789ab-",
+    });
+    expect(win.scriptContents).toContain("[System.Convert]::FromBase64String");
+    expect(win.terminalCommand).toBe(
+      "powershell -NoProfile -ExecutionPolicy Bypass -File .yc-icon-tmp\\abc1234567.ps1\r",
+    );
+
+    expect(() =>
+      buildIconSyncScript({
+        isWindows: false,
+        token: "bad;token",
+        b64RelativePath: ".yc-icon-tmp/x.b64",
+        scriptRelativePath: ".yc-icon-tmp/x.sh",
+        dirRelativeToScratch: "../your-code-icons",
+        fileName: "yc-icon-0123456789ab-cdef0123.png",
+        filePrefixForProject: "yc-icon-0123456789ab-",
+      }),
+    ).toThrow();
+    expect(() =>
+      buildIconSyncScript({
+        isWindows: false,
+        token: "abc1234567",
+        b64RelativePath: ".yc-icon-tmp/x$(id).b64",
+        scriptRelativePath: ".yc-icon-tmp/x.sh",
+        dirRelativeToScratch: "../your-code-icons",
+        fileName: "yc-icon-0123456789ab-cdef0123.png",
+        filePrefixForProject: "yc-icon-0123456789ab-",
+      }),
+    ).toThrow();
+  });
+
+  it("treats managed AI icon paths as non-repo favicons and tracks sync state", async () => {
+    const managedPath = "/Users/dev/.t3/your-code-icons/yc-icon-0123456789ab-cdef0123.png";
+    registerRepoFaviconChecker(() => true);
+    expect(hasRepoFavicon({ faviconPath: managedPath })).toBe(false);
+    expect(hasRepoFavicon({ faviconPath: "/home/dev/app/public/favicon.ico" })).toBe(true);
+    expect(hasRepoFavicon({ faviconPath: null })).toBe(true);
+
+    const project = {
+      id: "p-sync",
+      environmentId: "local",
+      workspaceRoot: "/work/sync",
+      title: "Sync",
+      faviconPath: null,
+    };
+    await saveProjectIcon(project, {
+      dataUrl: `data:image/png;base64,${TINY_PNG_B64}`,
+      source: "manual",
+    });
+    expect(isProjectIconSynced(lookupProjectIcon(project), project)).toBe(false);
+
+    const snapBefore = getStoreSnapshot();
+    await markProjectIconSynced("local:/work/sync", managedPath);
+    const snapAfter = getStoreSnapshot();
+    expect(snapAfter).not.toBe(snapBefore);
+    expect(lookupProjectIcon(project)?.syncedFaviconPath).toBe(managedPath);
+    expect(isProjectIconSynced(lookupProjectIcon(project), { ...project, faviconPath: managedPath })).toBe(
+      true,
+    );
+    expect(
+      isProjectIconSynced(lookupProjectIcon(project), {
+        ...project,
+        faviconPath: managedPath,
+        projectIcon: { kind: "emoji", emoji: "🚀" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("project-icon-gen server sync orchestration", () => {
+  it("syncs generated icons when enabled, degrades gracefully on error, and skips when disabled", async () => {
+    const syncedCalls: string[] = [];
+    registerCodexStatusReader(() => ({ available: true, providers: [], selected: null }));
+    registerCodexImageGenerator(async () => ({
+      dataUrl: `data:image/png;base64,${TINY_PNG_B64}`,
+      mimeType: "image/png",
+      model: "gpt-image-1",
+    }));
+    registerServerIconSync(async ({ target }) => {
+      syncedCalls.push(target.key);
+      return {
+        ok: true,
+        faviconPath: `/Users/dev/.t3/your-code-icons/yc-icon-111111111111-22222222.png`,
+      };
+    });
+
+    const project = {
+      id: "p-1",
+      environmentId: "local",
+      workspaceRoot: "/work/one",
+      title: "One",
+    };
+
+    expect(DEFAULT_CONFIG.syncToServer).toBe(true);
+    const okRes = await generateProjectIcon(project, { source: "manual", silent: true });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.syncedToServer).toBe(true);
+    expect(syncedCalls).toEqual(["local:/work/one"]);
+    expect(lookupProjectIcon(project)?.syncedFaviconPath).toBe(
+      "/Users/dev/.t3/your-code-icons/yc-icon-111111111111-22222222.png",
+    );
+
+    updateConfig({ syncToServer: false });
+    const skipRes = await generateProjectIcon(
+      { ...project, id: "p-2", workspaceRoot: "/work/two" },
+      { source: "manual", silent: true },
+    );
+    expect(skipRes.ok).toBe(true);
+    expect(skipRes.syncedToServer).toBe(false);
+    expect(syncedCalls).toEqual(["local:/work/one"]);
+
+    updateConfig({ syncToServer: true });
+    registerServerIconSync(async () => ({ ok: false, error: "host offline" }));
+    const warnRes = await generateProjectIcon(
+      { ...project, id: "p-3", workspaceRoot: "/work/three" },
+      { source: "manual", silent: true },
+    );
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.syncedToServer).toBe(false);
+    expect(warnRes.syncError).toBe("host offline");
+    expect(lookupProjectIcon({ ...project, id: "p-3", workspaceRoot: "/work/three" })).not.toBeNull();
+  });
+
+  it("batch-syncs only unsynced eligible projects and invokes clear callbacks on removal", async () => {
+    const syncedKeys: string[] = [];
+    const clearedKeys: string[] = [];
+    const managedA = "/Users/dev/.t3/your-code-icons/yc-icon-aaaaaaaaaaaa-11111111.png";
+    registerServerIconSync(async ({ target }) => {
+      syncedKeys.push(target.key);
+      return { ok: true, faviconPath: managedA };
+    });
+    registerServerIconClear(async (target) => {
+      clearedKeys.push(target.key);
+    });
+
+    const unsynced = {
+      id: "p-u",
+      environmentId: "local",
+      workspaceRoot: "/work/unsynced",
+      title: "Unsynced",
+    };
+    const alreadySynced = {
+      id: "p-s",
+      environmentId: "local",
+      workspaceRoot: "/work/synced",
+      title: "Synced",
+      faviconPath: managedA,
+    };
+    const explicitIcon = {
+      id: "p-e",
+      environmentId: "local",
+      workspaceRoot: "/work/explicit",
+      title: "Explicit",
+      projectIcon: { kind: "lucide", name: "code" },
+    };
+    const repoFaviconAuto = {
+      id: "p-r",
+      environmentId: "local",
+      workspaceRoot: "/work/repo",
+      title: "Repo",
+      faviconPath: "/work/repo/favicon.ico",
+    };
+
+    const dataUrl = `data:image/png;base64,${TINY_PNG_B64}`;
+    await saveProjectIcon(unsynced, { dataUrl, source: "manual" });
+    await saveProjectIcon(alreadySynced, { dataUrl, source: "manual", syncedFaviconPath: managedA });
+    await saveProjectIcon(explicitIcon, { dataUrl, source: "manual" });
+    await saveProjectIcon(repoFaviconAuto, { dataUrl, source: "auto" });
+
+    const allProjects = [unsynced, alreadySynced, explicitIcon, repoFaviconAuto];
+    expect(getUnsyncedIconEntries(allProjects).map((e) => e.project.id)).toEqual(["p-u"]);
+
+    const syncRes = await syncStoredProjectIcons(allProjects);
+    expect(syncRes.total).toBe(1);
+    expect(syncRes.succeeded).toBe(1);
+    expect(syncRes.failed).toBe(0);
+    expect(syncedKeys).toEqual(["local:/work/unsynced"]);
+
+    await removeProjectIcon(["local:/work/unsynced"], allProjects);
+    expect(lookupProjectIcon(unsynced)).toBeNull();
+    expect(clearedKeys).toContain("local:/work/unsynced");
+
+    clearedKeys.length = 0;
+    await removeAllProjectIcons(allProjects);
+    expect(getStoreSnapshot().allIcons).toHaveLength(0);
+    expect(clearedKeys).toContain("local:/work/synced");
   });
 });

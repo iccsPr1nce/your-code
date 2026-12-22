@@ -6,11 +6,9 @@ import { useLocale } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "~/components/ui/button";
 import { useWorkspacePreferences } from "../preferences";
-import { generateProjectIcon } from "./generator";
+import { generateProjectIcon, removeProjectIcon } from "./generator";
 import { getIconGenCopy } from "./i18n";
 import {
-  collectProjectTargets,
-  deleteProjectIcon,
   getStoreSnapshot,
   lookupProjectIcon,
   lookupProjectStatus,
@@ -45,14 +43,13 @@ export function ProjectAiIconActions({
       source: "manual",
       locale,
     });
-    if (result.ok && projectGroup.projectIcon) {
+    if (result.ok && projectGroup.projectIcon && !result.syncedToServer) {
       await onClearBuiltInIcon?.();
     }
   };
 
   const handleDelete = async () => {
-    const targets = collectProjectTargets(projectGroup);
-    await deleteProjectIcon(targets);
+    await removeProjectIcon(projectGroup);
   };
 
   return (

@@ -39,6 +39,7 @@ export interface IconGenConfig {
   readonly enabled: boolean;
   readonly autoGenerateOnCreate: boolean;
   readonly overwriteRepoFavicon: boolean;
+  readonly syncToServer: boolean;
   readonly protocol: IconGenProtocol;
   readonly codexInstanceId: string;
   readonly baseUrl: string;
@@ -52,6 +53,7 @@ export const DEFAULT_CONFIG: IconGenConfig = Object.freeze({
   enabled: true,
   autoGenerateOnCreate: false,
   overwriteRepoFavicon: false,
+  syncToServer: true,
   protocol: "codex-openai",
   codexInstanceId: "auto",
   baseUrl: PROTOCOL_PRESETS["codex-openai"].baseUrl,
@@ -102,6 +104,8 @@ function sanitizeConfig(raw: unknown): IconGenConfig {
       typeof src.overwriteRepoFavicon === "boolean"
         ? src.overwriteRepoFavicon
         : DEFAULT_CONFIG.overwriteRepoFavicon,
+    syncToServer:
+      typeof src.syncToServer === "boolean" ? src.syncToServer : DEFAULT_CONFIG.syncToServer,
     protocol,
     codexInstanceId,
     baseUrl: typeof src.baseUrl === "string" ? src.baseUrl : preset.baseUrl,
