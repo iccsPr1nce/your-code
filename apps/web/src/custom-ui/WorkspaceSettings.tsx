@@ -1,3 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { useState } from "react";
+import { environmentPresentations } from "~/state/presentation";
+import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { ProjectIconGenSettingsSection } from "./project-icon-gen/ProjectIconGenSettingsSection";
 import { UsageSourceSettings } from "./UsageSourceSettings";
 import {
@@ -115,6 +122,7 @@ export function WorkspaceSettings() {
         {toggle("composerInside", copy.composerHint)}
         {toggle("context")}
       </SettingsSection>
+      {prefs.enabled && <UsageRetentionSettings />}
       <SettingsSection title={copy.quota}>
         <UsageSourceSettings />
         {toggle("limits")}
@@ -196,5 +204,96 @@ export function WorkspaceSettings() {
         </SettingsSection>
       )}
     </SettingsPageContainer>
+  );
+}
+
+function UsageRetentionSettings() {
+  const copy = useWorkspaceText();
+  const environments = useAtomValue(environmentPresentations.presentationsAtom);
+  return (
+    <SettingsSection title={copy.usageHistory} description={copy.historyHint}>
+      {[...environments].map(([id, env]) => (
+        <RetentionRow
+          key={id}
+          id={id}
+          label={env.entry.target.label}
+          connected={env.connection.phase === "connected"}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function RetentionRow({
+  id,
+  label,
+  connected,
+}: {
+  id: EnvironmentId;
+  label: string;
+  connected: boolean;
+}) {
+  const copy = useWorkspaceText();
+  const allowed = useEnvironmentScope(id, AuthSettingsWriteScope);
+  const days = useAtomValue(serverEnvironment.settingsValueAtom(id))?.usageHistoryRetentionDays;
+  const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const [status, setStatus] = useState<"idle" | "saving" | "failed">("idle");
+  const options = [
+    [92, copy.retain92],
+    [180, copy.retain180],
+    [365, copy.retain365],
+    ["unlimited", copy.retainForever],
+  ] as const;
+  const readonly = !connected || !allowed || days === undefined;
+  const save = async (key: string | null) => {
+    const value = options.find(([d]) => String(d) === key)?.[0];
+    if (readonly || status === "saving" || value === undefined || value === days) return;
+    setStatus("saving");
+    const result = await update({
+      environmentId: id,
+      input: { patch: { usageHistoryRetentionDays: value } },
+    });
+    setStatus(result._tag === "Success" ? "idle" : "failed");
+  };
+  return (
+    <SettingsRow
+      title={label}
+      description={
+        readonly
+          ? copy.historyReadonly
+          : status === "failed"
+            ? copy.historyFailed
+            : status === "saving"
+              ? copy.historySaving
+              : undefined
+      }
+      control={
+        <Select<string>
+          value={days === undefined ? null : String(days)}
+          disabled={readonly || status === "saving"}
+          onValueChange={(key) => void save(key)}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label={label + " · " + copy.usageHistory}
+            className="w-full sm:w-52"
+          >
+            <SelectValue>
+              {options.find(([d]) => days === d)?.[1] ??
+                (days === undefined
+                  ? copy.historyUnavailable
+                  : String(days) + " " + copy.historyDays)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {options.map(([d, title]) => (
+              <SelectItem key={d} value={String(d)}>
+                {title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }

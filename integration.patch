@@ -3368,6 +3368,233 @@ index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..6e3e13134dafb9c40972269b061611d6
          </span>
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6e7c6c0ec 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -1,3 +1,4 @@
++import { useWorkspacePreferences, useWorkspaceText } from "~/custom-ui/preferences";
+ import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
+ import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
+ import { RefreshIcon } from "~/components/ui/refresh-icon";
+@@ -5,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
+ import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+ import { Atom } from "effect/reactivity";
+ import {
++  UsageDay,
+   USAGE_CONTRACT_VERSION,
+   type EnvironmentId,
+   type UsageProviderKind,
+@@ -57,7 +59,6 @@ import {
+   formatPercent,
+   formatTokens,
+   formatUsd,
+-  makeWindow,
+ } from "@t3tools/shared/usageFormat";
+ import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+ import { Button, InlineButton } from "../ui/button";
+@@ -111,6 +112,8 @@ import {
+   rankProvidersByMetric,
+ } from "./usageProviders";
+ import {
++  FIRST_USAGE_DAY,
++  usageWindow,
+   readUsagePagePreferences,
+   saveUsagePagePreferences,
+   type UsagePagePreferences,
+@@ -120,10 +123,6 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
+   return METRIC_OPTIONS.some((option) => option.value === value);
+ }
+ 
+-function isUsageWindowDays(value: number): value is UsagePagePreferences["windowDays"] {
+-  return WINDOW_OPTIONS.some((option) => option.days === value);
+-}
+-
+ const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
+ 
+ function usageLoading(
+@@ -198,13 +197,18 @@ export function UsagePage() {
+     });
+     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
+   };
++  const copy = useWorkspaceText();
++  const [workspace] = useWorkspacePreferences();
++  const extraPeriods = workspace.enabled
++    ? ([
++        { days: "year", label: copy.thisYear },
++        { days: "all", label: copy.allTime },
++        { days: "custom", label: copy.pickDates },
++      ] as const)
++    : [];
+   const [windowSelection, setWindowSelection] = useState(() => ({
+     days: preferences.windowDays,
+-    window: makeWindow(
+-      preferences.windowDays,
+-      undefined,
+-      preferences.windowDays === 1 ? "hour" : "day",
+-    ),
++    window: usageWindow(preferences),
+   }));
+   const metric = preferences.metric;
+   const showingLimits = metric === "limits";
+@@ -217,7 +221,6 @@ export function UsagePage() {
+     useState<ReadonlySet<EnvironmentId> | null>(null);
+   const hiddenProviders = new Set(preferences.hiddenProviders);
+   const { days: windowDays, window } = windowSelection;
+-  const isPast24Hours = windowDays === 1;
+   const {
+     merged: answeredUsage,
+     environments,
+@@ -257,13 +260,14 @@ export function UsagePage() {
+     setPreferences(nextPreferences);
+     saveUsagePagePreferences(nextPreferences);
+   };
+-  const selectWindow = (days: number) => {
+-    if (!isUsageWindowDays(days)) return;
+-    updatePreferences({ windowDays: days });
+-    setWindowSelection({
+-      days,
+-      window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+-    });
++  const selectWindow = (value: string | number | null, customDates = preferences.customDates) => {
++    const days =
++      extraPeriods.find((option) => option.days === value)?.days ??
++      WINDOW_OPTIONS.find((option) => option.days === Number(value))?.days;
++    if (days === undefined) return;
++    const patch = { windowDays: days, customDates };
++    updatePreferences(patch);
++    setWindowSelection({ days, window: usageWindow({ ...preferences, ...patch }) });
+   };
+   const selectMetric = (nextMetric: UsageMetric) => {
+     if (nextMetric === "limits") setLimitsNow(Date.now());
+@@ -337,7 +341,7 @@ export function UsagePage() {
+       });
+       return;
+     }
+-    const nextWindow = makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
++    const nextWindow = usageWindow({ ...preferences, windowDays });
+     if (
+       nextWindow.sinceDay !== window.sinceDay ||
+       nextWindow.untilDay !== window.untilDay ||
+@@ -436,11 +440,15 @@ export function UsagePage() {
+             value={[String(windowDays)]}
+             onValueChange={(next) => {
+               const value = next[0];
+-              if (value) selectWindow(Number(value));
++              if (value) selectWindow(value);
+             }}
+           >
+-            {WINDOW_OPTIONS.map((option) => (
+-              <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
++            {[...WINDOW_OPTIONS, ...extraPeriods].map((option) => (
++              <Toggle
++                key={option.days}
++                value={String(option.days)}
++                title={"command" in option ? shortcutTitle(option) : option.label}
++              >
+                 {m(option.label)}
+               </Toggle>
+             ))}
+@@ -474,21 +482,25 @@ export function UsagePage() {
+       </div>
+       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+         {showingLimits ? null : (
+-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
++          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(value)}>
+             <SelectTrigger
+               aria-label={gt`Usage period`}
+               size="compact"
+               variant="ghost"
+               className="w-auto min-w-0"
+             >
+-              <SelectValue>{windowOptionLabel && m(windowOptionLabel)}</SelectValue>
++              <SelectValue>
++                {windowOptionLabel
++                  ? m(windowOptionLabel)
++                  : extraPeriods.find((option) => option.days === windowDays)?.label}
++              </SelectValue>
+             </SelectTrigger>
+             <SelectPopup align="end" alignItemWithTrigger={false}>
+-              {WINDOW_OPTIONS.map((option) => (
++              {[...WINDOW_OPTIONS, ...extraPeriods].map((option) => (
+                 <SelectItem
+                   key={option.days}
+                   value={String(option.days)}
+-                  title={shortcutTitle(option)}
++                  title={"command" in option ? shortcutTitle(option) : option.label}
+                 >
+                   {m(option.label)}
+                 </SelectItem>
+@@ -539,6 +551,27 @@ export function UsagePage() {
+           {topbarContent}
+           <AppRouteModalClose />
+         </header>
++        {workspace.enabled && windowDays === "custom" && !showingLimits ? (
++          <form
++            className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs"
++            onSubmit={(event) => {
++              event.preventDefault();
++              const data = new FormData(event.currentTarget);
++              const from = String(data.get("from"));
++              const to = String(data.get("to"));
++              if (from >= FIRST_USAGE_DAY && from <= to) {
++                selectWindow("custom", { from: UsageDay.make(from), to: UsageDay.make(to) });
++              }
++            }}
++          >
++            <input name="from" type="date" required defaultValue={window.sinceDay} />
++            <span>–</span>
++            <input name="to" type="date" required defaultValue={window.untilDay} />
++            <Button type="submit" size="xs" variant="outline">
++              {copy.applyRange}
++            </Button>
++          </form>
++        ) : null}
+ 
+         <ScrollArea className="min-h-0 flex-1" observeContent>
+           <WorkspacePageContainer width="wide">
+diff --git a/apps/web/src/components/usage/usagePagePreferences.ts b/apps/web/src/components/usage/usagePagePreferences.ts
+index 1aeaefc43da12b6834fd5c7c89c14d238d0a2878..eee20413e7a9b821fc1b829ececa1bdb08f62de0 100644
+--- a/apps/web/src/components/usage/usagePagePreferences.ts
++++ b/apps/web/src/components/usage/usagePagePreferences.ts
+@@ -1,4 +1,5 @@
+-import { UsageProviderKind } from "@t3tools/contracts";
++import { makeWindow } from "@t3tools/shared/usageFormat";
++import { UsageDay, UsageProviderKind, type UsageSummaryInput } from "@t3tools/contracts";
+ import * as Schema from "effect/Schema";
+ 
+ import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
+@@ -6,7 +7,8 @@ import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalSt
+ const STORAGE_KEY = "t3code:usage-page-preferences:v1";
+ const UsagePagePreferencesSchema = Schema.Struct({
+   metric: Schema.Literals(["cost", "tokens", "limits"]),
+-  windowDays: Schema.Literals([1, 7, 30, 90]),
++  windowDays: Schema.Literals([1, 7, 30, 90, "year", "all", "custom"]),
++  customDates: Schema.optional(Schema.Struct({ from: UsageDay, to: UsageDay })),
+   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
+ });
+ export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
+@@ -29,3 +31,20 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
+     console.error("Could not save Usage page preferences.", error);
+   }
+ }
++
++export const FIRST_USAGE_DAY = UsageDay.make("1970-01-01");
++
++export function usageWindow(prefs: UsagePagePreferences, now = new Date()): UsageSummaryInput {
++  const period = prefs.windowDays;
++  if (typeof period === "number") return makeWindow(period, now, period === 1 ? "hour" : "day");
++  const base = makeWindow(30, now);
++  if (period === "year") {
++    return { ...base, sinceDay: UsageDay.make(base.untilDay.slice(0, 4) + "-01-01") };
++  }
++  if (period === "all") return { ...base, sinceDay: FIRST_USAGE_DAY };
++  const range = prefs.customDates;
++  if (range !== undefined && range.from <= range.to && range.to <= base.untilDay) {
++    return { ...base, sinceDay: range.from, untilDay: range.to };
++  }
++  return base;
++}
 diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
 index d5695508aa8127c9c16b5abc2b54c3c17f72e22c..7354920ae141bdd936c47473b19ebbbecd5c808e 100644
 --- a/apps/web/src/i18n/translations/de.json
