@@ -1,4 +1,9 @@
 {
+  "prevMonths": "Previous three months",
+  "nextMonths": "Next three months",
+  "chartPeriod": "Chart and time breakdown",
+  "historyTotal": "Totals",
+  "chartGrouping": "Chart grouping",
   "thisYear": "This year",
   "allTime": "All time",
   "pickDates": "Custom",

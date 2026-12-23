@@ -3368,8 +3368,48 @@ index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..6e3e13134dafb9c40972269b061611d6
          </span>
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
+diff --git a/apps/web/src/components/usage/UsageModelDialog.tsx b/apps/web/src/components/usage/UsageModelDialog.tsx
+index 8ddd238b71a3a30e63fe72500871953ff10f70d6..2209bf0f8e55a47930791c0f97c9df9db4e13df1 100644
+--- a/apps/web/src/components/usage/UsageModelDialog.tsx
++++ b/apps/web/src/components/usage/UsageModelDialog.tsx
+@@ -14,6 +14,7 @@ import {
+   DialogPopup,
+   DialogTitle,
+ } from "../ui/dialog";
++import { usagePageTotals, type UsageChartRange } from "./usageHistory";
+ import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
+ import { UsageShareBar } from "./UsageShareBar";
+ import {
+@@ -28,7 +29,9 @@ import { PROVIDER_PRESENTATION } from "./usageProviders";
+ export interface UsageChartWindow {
+   readonly days: readonly string[];
+   readonly hours: readonly string[];
+-  readonly resolution: "day" | "hour";
++  readonly resolution: "day" | "hour" | "month";
++  readonly controls: React.ReactNode;
++  readonly range: UsageChartRange;
+   readonly timeZone: string;
+   readonly referenceTime: string | undefined;
+   readonly hour12: boolean;
+@@ -105,10 +108,15 @@ export function UsageModelDialog({
+             </dl>
+ 
+             {/* Unpriced cost is unknown, not zero, so its trend shows tokens. */}
++            {chartWindow.controls}
+             <UsageProviderChart
+               providers={providers}
+               days={chartWindow.days}
+-              daily={usage.daily}
++              daily={usagePageTotals(
++                usage.daily,
++                chartWindow.range,
++                chartWindow.resolution === "month",
++              )}
+               hours={chartWindow.hours}
+               hourly={usage.hourly}
+               metric={costUnknown ? "tokens" : metric}
 diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
-index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6e7c6c0ec 100644
+index 385f24a2067f686746e10b7ebff2b7f984f8f9df..b1214cd0bec52b1b12cbedcd67a95ef016738d03 100644
 --- a/apps/web/src/components/usage/UsagePage.tsx
 +++ b/apps/web/src/components/usage/UsagePage.tsx
 @@ -1,3 +1,4 @@
@@ -3377,7 +3417,7 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
  import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
  import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
  import { RefreshIcon } from "~/components/ui/refresh-icon";
-@@ -5,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
+@@ -5,12 +6,20 @@ import { useAtomValue } from "@effect/atom-react";
  import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
  import { Atom } from "effect/reactivity";
  import {
@@ -3385,7 +3425,30 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
    USAGE_CONTRACT_VERSION,
    type EnvironmentId,
    type UsageProviderKind,
-@@ -57,7 +59,6 @@ import {
+   type UsageSummaryInput,
+ } from "@t3tools/contracts";
+-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
++import {
++  ChevronLeftIcon,
++  ChevronRightIcon,
++  CircleAlertIcon,
++  ChevronDownIcon,
++  InfoIcon,
++  SlidersHorizontalIcon,
++} from "lucide-react";
+ import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
+ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+@@ -49,7 +58,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
+ import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import {
+-  enumerateDays,
++  makeWindow,
+   enumerateHourStarts,
+   formatCount,
+   formatDateTimeShort,
+@@ -57,7 +66,6 @@ import {
    formatPercent,
    formatTokens,
    formatUsd,
@@ -3393,16 +3456,23 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
  } from "@t3tools/shared/usageFormat";
  import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
  import { Button, InlineButton } from "../ui/button";
-@@ -111,6 +112,8 @@ import {
+@@ -87,6 +95,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
+ import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+ import { UsageLimitsSection } from "./UsageLimits";
+ import { UsagePriceOverrides } from "./UsagePriceOverrides";
++import { FIRST_USAGE_DAY, usageChartRange, usagePeriods, usagePageTotals } from "./usageHistory";
+ import { UsageProviderChart } from "./UsageProviderChart";
+ import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
+ import { UsageShareBar } from "./UsageShareBar";
+@@ -111,6 +120,7 @@ import {
    rankProvidersByMetric,
  } from "./usageProviders";
  import {
-+  FIRST_USAGE_DAY,
 +  usageWindow,
    readUsagePagePreferences,
    saveUsagePagePreferences,
    type UsagePagePreferences,
-@@ -120,10 +123,6 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
+@@ -120,10 +130,6 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
    return METRIC_OPTIONS.some((option) => option.value === value);
  }
  
@@ -3413,10 +3483,18 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
  const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
  
  function usageLoading(
-@@ -198,13 +197,18 @@ export function UsagePage() {
+@@ -198,14 +204,23 @@ export function UsagePage() {
      });
      return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
    };
+-  const [windowSelection, setWindowSelection] = useState(() => ({
+-    days: preferences.windowDays,
+-    window: makeWindow(
+-      preferences.windowDays,
+-      undefined,
+-      preferences.windowDays === 1 ? "hour" : "day",
+-    ),
+-  }));
 +  const copy = useWorkspaceText();
 +  const [workspace] = useWorkspacePreferences();
 +  const extraPeriods = workspace.enabled
@@ -3426,18 +3504,18 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
 +        { days: "custom", label: copy.pickDates },
 +      ] as const)
 +    : [];
-   const [windowSelection, setWindowSelection] = useState(() => ({
-     days: preferences.windowDays,
--    window: makeWindow(
--      preferences.windowDays,
--      undefined,
--      preferences.windowDays === 1 ? "hour" : "day",
--    ),
-+    window: usageWindow(preferences),
-   }));
++  const [pageOffset, setPageOffset] = useState(0);
++  const [windowSelection, setWindowSelection] = useState(() => {
++    const days =
++      !workspace.enabled && typeof preferences.windowDays !== "number"
++        ? 30
++        : preferences.windowDays;
++    return { days, window: usageWindow({ ...preferences, windowDays: days }) };
++  });
    const metric = preferences.metric;
    const showingLimits = metric === "limits";
-@@ -217,7 +221,6 @@ export function UsagePage() {
+   const [isRefreshing, setIsRefreshing] = useState(false);
+@@ -217,7 +232,6 @@ export function UsagePage() {
      useState<ReadonlySet<EnvironmentId> | null>(null);
    const hiddenProviders = new Set(preferences.hiddenProviders);
    const { days: windowDays, window } = windowSelection;
@@ -3445,7 +3523,7 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
    const {
      merged: answeredUsage,
      environments,
-@@ -257,13 +260,14 @@ export function UsagePage() {
+@@ -257,13 +271,15 @@ export function UsagePage() {
      setPreferences(nextPreferences);
      saveUsagePagePreferences(nextPreferences);
    };
@@ -3462,12 +3540,13 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
 +      WINDOW_OPTIONS.find((option) => option.days === Number(value))?.days;
 +    if (days === undefined) return;
 +    const patch = { windowDays: days, customDates };
++    setPageOffset(0);
 +    updatePreferences(patch);
 +    setWindowSelection({ days, window: usageWindow({ ...preferences, ...patch }) });
    };
    const selectMetric = (nextMetric: UsageMetric) => {
      if (nextMetric === "limits") setLimitsNow(Date.now());
-@@ -337,7 +341,7 @@ export function UsagePage() {
+@@ -337,7 +353,7 @@ export function UsagePage() {
        });
        return;
      }
@@ -3476,7 +3555,97 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
      if (
        nextWindow.sinceDay !== window.sinceDay ||
        nextWindow.untilDay !== window.untilDay ||
-@@ -436,11 +440,15 @@ export function UsagePage() {
+@@ -371,7 +387,59 @@ export function UsagePage() {
+     if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
+   }, [showingLimits, connectedLimitsEnvironments]);
+ 
+-  const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
++  const extended = workspace.enabled && typeof windowDays === "string";
++  const range = usageChartRange(
++    shownWindow.sinceDay,
++    shownWindow.untilDay,
++    merged.daily[0]?.day,
++    pageOffset,
++    extended || showingKept || shownWindow.sinceDay === FIRST_USAGE_DAY,
++  );
++  const monthly = extended && !shownHourly && preferences.monthly === true;
++  const days = usagePeriods(range, monthly);
++  const today = makeWindow(1).untilDay;
++  const chartControls =
++    extended && !shownHourly ? (
++      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
++        <span className="me-auto">{copy.chartPeriod}</span>
++        <div className="flex items-center gap-1 tabular-nums">
++          <Button
++            size="icon-sm"
++            variant="ghost"
++            aria-label={copy.prevMonths}
++            title={copy.prevMonths}
++            disabled={showingKept || range.page >= range.oldest}
++            onClick={() => setPageOffset(range.page + 1)}
++          >
++            <ChevronLeftIcon className="size-4" />
++          </Button>
++          <span aria-live="polite">
++            {range.start} – {range.end}
++          </span>
++          <Button
++            size="icon-sm"
++            variant="ghost"
++            aria-label={copy.nextMonths}
++            title={copy.nextMonths}
++            disabled={showingKept || range.page === 0}
++            onClick={() => setPageOffset(range.page - 1)}
++          >
++            <ChevronRightIcon className="size-4" />
++          </Button>
++        </div>
++        <ToggleGroup
++          aria-label={copy.chartGrouping}
++          variant="segmented"
++          value={[monthly ? "month" : "day"]}
++          onValueChange={(next) => {
++            if (next[0]) updatePreferences({ monthly: next[0] === "month" });
++          }}
++        >
++          <Toggle value="day">{copy.groupDay}</Toggle>
++          <Toggle value="month">{copy.groupMonth}</Toggle>
++        </ToggleGroup>
++      </div>
++    ) : null;
+   const hours =
+     shownWindow.sinceTime === undefined || shownWindow.untilTime === undefined
+       ? []
+@@ -387,11 +455,11 @@ export function UsagePage() {
+   const windowLabel =
+     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
+       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
+-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
++      : gt`${{ start: formatDayShort(range.first, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+   const topbarContent = (
+-    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
++    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @5xl/usage-header:flex">
+       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
+         <WorkspaceBreadcrumbItem>
+           <h1>
+@@ -421,12 +489,12 @@ export function UsagePage() {
+           />
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
+-      {!showingLimits ? (
++      {!showingLimits && !extended ? (
+         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
+           {windowLabel}
+         </span>
+       ) : null}
+-      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
++      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @5xl/usage-header:flex">
+         {/* Limits are always current, so they have no period. The period sits before the metric
+             tabs so dropping it never moves them. */}
+         {showingLimits ? null : (
+@@ -436,12 +504,16 @@ export function UsagePage() {
              value={[String(windowDays)]}
              onValueChange={(next) => {
                const value = next[0];
@@ -3486,18 +3655,23 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
            >
 -            {WINDOW_OPTIONS.map((option) => (
 -              <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
+-                {m(option.label)}
 +            {[...WINDOW_OPTIONS, ...extraPeriods].map((option) => (
 +              <Toggle
 +                key={option.days}
 +                value={String(option.days)}
 +                title={"command" in option ? shortcutTitle(option) : option.label}
 +              >
-                 {m(option.label)}
++                {"command" in option ? m(option.label) : option.label}
                </Toggle>
              ))}
-@@ -474,21 +482,25 @@ export function UsagePage() {
+           </ToggleGroup>
+@@ -472,25 +544,29 @@ export function UsagePage() {
+           <RefreshIcon size="sm" refreshing={isRefreshing} />
+         </Button>
        </div>
-       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+-      <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
++      <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @5xl/usage-header:hidden">
          {showingLimits ? null : (
 -          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
 +          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(value)}>
@@ -3523,14 +3697,18 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
 -                  title={shortcutTitle(option)}
 +                  title={"command" in option ? shortcutTitle(option) : option.label}
                  >
-                   {m(option.label)}
+-                  {m(option.label)}
++                  {"command" in option ? m(option.label) : option.label}
                  </SelectItem>
-@@ -539,6 +551,27 @@ export function UsagePage() {
+               ))}
+             </SelectPopup>
+@@ -539,6 +615,59 @@ export function UsagePage() {
            {topbarContent}
            <AppRouteModalClose />
          </header>
 +        {workspace.enabled && windowDays === "custom" && !showingLimits ? (
 +          <form
++            key={window.sinceDay + window.untilDay}
 +            className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs"
 +            onSubmit={(event) => {
 +              event.preventDefault();
@@ -3542,44 +3720,494 @@ index 385f24a2067f686746e10b7ebff2b7f984f8f9df..a9e5e13276ae07ca15555919f700cee6
 +              }
 +            }}
 +          >
-+            <input name="from" type="date" required defaultValue={window.sinceDay} />
++            <input
++              name="from"
++              type="date"
++              required
++              aria-label={copy.dateFrom}
++              min={FIRST_USAGE_DAY}
++              max={today}
++              defaultValue={window.sinceDay}
++              onChange={(event) => {
++                const end = event.currentTarget.form?.elements.namedItem("to");
++                if (end instanceof HTMLInputElement)
++                  end.min = event.currentTarget.value || FIRST_USAGE_DAY;
++              }}
++            />
 +            <span>–</span>
-+            <input name="to" type="date" required defaultValue={window.untilDay} />
++            <input
++              name="to"
++              type="date"
++              required
++              aria-label={copy.dateTo}
++              min={window.sinceDay}
++              max={today}
++              defaultValue={window.untilDay}
++            />
 +            <Button type="submit" size="xs" variant="outline">
 +              {copy.applyRange}
 +            </Button>
 +          </form>
 +        ) : null}
++        {extended && !showingLimits && windowDays !== "custom" && (
++          <div className="flex flex-wrap gap-x-3 border-b px-5 py-2 text-xs text-muted-foreground">
++            {merged.daily.length > 0 && (
++              <span className="tabular-nums">
++                {copy.historyTotal} · {range.first} – {shownWindow.untilDay}
++              </span>
++            )}
++            <span>{copy.historyScope}</span>
++          </div>
++        )}
  
          <ScrollArea className="min-h-0 flex-1" observeContent>
            <WorkspacePageContainer width="wide">
+@@ -578,6 +707,9 @@ export function UsagePage() {
+                 shownWindow={shownWindow}
+                 hour12={hour12}
+                 days={days}
++                chartControls={chartControls}
++                monthly={monthly}
++                daily={usagePageTotals(merged.daily, range, monthly)}
+                 hours={hours}
+                 showingKept={showingKept}
+                 metric={metric === "tokens" ? "tokens" : "cost"}
+@@ -597,9 +729,11 @@ export function UsagePage() {
+           environments={shown?.environments ?? selectedEnvironments}
+           metric={metric === "tokens" ? "tokens" : "cost"}
+           chartWindow={{
++            controls: chartControls,
++            range,
+             days,
+             hours,
+-            resolution: shownHourly ? "hour" : "day",
++            resolution: shownHourly ? "hour" : monthly ? "month" : "day",
+             timeZone: shownWindow.timeZone,
+             referenceTime: shownWindow.untilTime,
+             hour12,
+@@ -622,6 +756,9 @@ export function UsagePage() {
+ }
+ 
+ function UsageOverview({
++  monthly,
++  daily,
++  chartControls,
+   merged,
+   shownWindow,
+   hour12,
+@@ -636,6 +773,9 @@ function UsageOverview({
+   onSelectModel,
+ }: {
+   readonly merged: MergedUsage;
++  readonly monthly: boolean;
++  readonly daily: readonly DailyTotals[];
++  readonly chartControls: React.ReactNode;
+   readonly shownWindow: UsageSummaryInput;
+   readonly hour12: boolean;
+   readonly days: readonly string[];
+@@ -651,6 +791,7 @@ function UsageOverview({
+   const gt = useGT();
+   const locale = useLocale();
+   const m = useMessages();
++  const copy = useWorkspaceText();
+   const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+   const shownHourly = shownWindow.resolution === "hour";
+   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
+@@ -680,7 +821,7 @@ function UsageOverview({
+     m,
+   );
+   const breakdownPeriods: readonly (DailyTotals | HourlyTotals)[] = (
+-    shownHourly ? merged.hourly : merged.daily
++    shownHourly ? merged.hourly : daily
+   ).toReversed();
+   const breakdownModels =
+     breakdown === "model" && metric === "tokens"
+@@ -826,24 +967,29 @@ function UsageOverview({
+ 
+         <div className="flex min-w-0 flex-col gap-3">
+           <h2 className="text-sm font-medium text-foreground">
+-            {shownHourly
++            {monthly
+               ? metric === "tokens"
+-                ? gt`Hourly processed tokens`
+-                : gt`Hourly cost`
+-              : metric === "tokens"
+-                ? gt`Daily processed tokens`
+-                : gt`Daily cost`}
++                ? copy.monthTokens
++                : copy.monthCost
++              : shownHourly
++                ? metric === "tokens"
++                  ? gt`Hourly processed tokens`
++                  : gt`Hourly cost`
++                : metric === "tokens"
++                  ? gt`Daily processed tokens`
++                  : gt`Daily cost`}
+           </h2>
++          {chartControls}
+           <UsageProviderChart
+             providers={activeProviders}
+             loadingProviders={chartLoadingProviders}
+             days={days}
+-            daily={merged.daily}
++            daily={daily}
+             hours={hours}
+             hourly={merged.hourly}
+             metric={metric}
+             referenceTime={shownWindow.untilTime}
+-            resolution={shownHourly ? "hour" : "day"}
++            resolution={shownHourly ? "hour" : monthly ? "month" : "day"}
+             timeZone={shownWindow.timeZone}
+             hour12={hour12}
+           />
+@@ -930,7 +1076,10 @@ function UsageOverview({
+             {(
+               [
+                 { value: "model", label: gt`Model` },
+-                { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
++                {
++                  value: "time",
++                  label: shownHourly ? gt`Hour` : monthly ? copy.monthLabel : gt`Day`,
++                },
+               ] as const
+             ).map((option) => (
+               <Toggle key={option.value} value={option.value}>
+@@ -1037,7 +1186,9 @@ function UsageOverview({
+               </colgroup>
+               <thead>
+                 <tr className="border-b border-border text-left text-xs text-muted-foreground">
+-                  <th className="py-2 pl-2 font-normal">{shownHourly ? gt`Hour` : gt`Day`}</th>
++                  <th className="py-2 pl-2 font-normal">
++                    {shownHourly ? gt`Hour` : monthly ? copy.monthLabel : gt`Day`}
++                  </th>
+                   {activeProviders.map((provider) => (
+                     <th key={provider} className="py-2 pl-4 text-right font-normal">
+                       {PROVIDER_PRESENTATION[provider].label}
+@@ -1076,7 +1227,9 @@ function UsageOverview({
+                               hour12,
+                               locale,
+                             )
+-                          : formatDayShort(period.day, locale)}
++                          : monthly || days[0]?.slice(0, 4) !== days.at(-1)?.slice(0, 4)
++                            ? period.day
++                            : formatDayShort(period.day, locale)}
+                       </td>
+                       {activeProviders.map((provider) => (
+                         <td
+diff --git a/apps/web/src/components/usage/UsageProviderChart.tsx b/apps/web/src/components/usage/UsageProviderChart.tsx
+index b6fd1c31420abeb64c23b128b23f8c1f988c1217..0bfde83f525d09eed37dfd7e293bc8d45687bcfa 100644
+--- a/apps/web/src/components/usage/UsageProviderChart.tsx
++++ b/apps/web/src/components/usage/UsageProviderChart.tsx
+@@ -1,6 +1,7 @@
+ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+ import type { UsageProviderKind } from "@t3tools/contracts";
+ import { T, useGT, useLocale, useMessages } from "gt-react";
++import { useWorkspaceText } from "~/custom-ui/preferences";
+ import { useLayoutEffect, useRef, useState } from "react";
+ 
+ import type { DailyTotals, HourlyTotals } from "@t3tools/shared/usageMerge";
+@@ -32,7 +33,7 @@ interface UsageProviderChartProps {
+   readonly hourly: readonly HourlyTotals[];
+   readonly metric: UsageChartMetric;
+   readonly referenceTime: string | undefined;
+-  readonly resolution: "day" | "hour";
++  readonly resolution: "day" | "hour" | "month";
+   readonly timeZone: string;
+   readonly hour12: boolean;
+ }
+@@ -211,14 +212,17 @@ function buildChart(
+   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
+   const paths = providers.map((provider) => {
+     const slot = PROVIDER_ORDER.indexOf(provider);
+-    const line = curvePath(
+-      smoothCurve(
+-        columns.map((column, periodIndex) => ({
+-          x: periodIndex * stepX,
+-          y: valueToY(column.bands[slot]?.value ?? 0, scale.max),
+-        })),
+-      ),
+-    );
++    const line =
++      periods.length === 1
++        ? "M0," + valueToY(columns[0]?.bands[slot]?.value ?? 0, scale.max) + " H" + VIEW_WIDTH
++        : curvePath(
++            smoothCurve(
++              columns.map((column, periodIndex) => ({
++                x: periodIndex * stepX,
++                y: valueToY(column.bands[slot]?.value ?? 0, scale.max),
++              })),
++            ),
++          );
+     return {
+       provider,
+       loading: loadingProviders.has(provider),
+@@ -358,16 +362,31 @@ function UsageChartPlot({
+     return observeResize([plot, tooltip], positionTooltip);
+   }, [hoverIndex, positionTooltip]);
+ 
++  const frame = useRef<number | null>(null);
++  const pointer = useRef({ x: 0, y: 0 });
++  const cancelFrame = () => {
++    if (frame.current !== null) cancelAnimationFrame(frame.current);
++    frame.current = null;
++  };
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the queued pointer update when the plot unmounts
++  useLayoutEffect(() => cancelFrame, [cancelFrame]);
+   const handleMove = (event: React.MouseEvent<HTMLDivElement>) => {
+-    const plot = plotRef.current;
+-    if (plot === null || periods.length === 0) return;
+-    const bounds = plot.getBoundingClientRect();
+-    if (bounds.width === 0) return;
+-    const localX = Math.min(bounds.width, Math.max(0, event.clientX - bounds.left));
+-    const localY = Math.min(bounds.height, Math.max(0, event.clientY - bounds.top));
+-    hoverPositionRef.current = { x: localX, y: localY };
+-    positionTooltip();
+-    setHoverFraction(localX / bounds.width);
++    pointer.current = { x: event.clientX, y: event.clientY };
++    if (frame.current !== null) return;
++    frame.current = requestAnimationFrame(() => {
++      frame.current = null;
++      const plot = plotRef.current;
++      if (plot === null || periods.length === 0) return;
++      const bounds = plot.getBoundingClientRect();
++      if (bounds.width === 0) return;
++      const localX = Math.min(bounds.width, Math.max(0, pointer.current.x - bounds.left));
++      const localY = Math.min(bounds.height, Math.max(0, pointer.current.y - bounds.top));
++      hoverPositionRef.current = { x: localX, y: localY };
++      const fraction = localX / bounds.width;
++      const index = Math.round(fraction * (periods.length - 1));
++      if (index === hoverIndex) positionTooltip();
++      else setHoverFraction(fraction);
++    });
+   };
+ 
+   const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
+@@ -378,6 +397,7 @@ function UsageChartPlot({
+       className="relative h-56 flex-1"
+       onMouseMove={handleMove}
+       onMouseLeave={() => {
++        cancelFrame();
+         hoverPositionRef.current = null;
+         setHoverFraction(null);
+       }}
+@@ -433,6 +453,7 @@ export function UsageProviderChart({
+   const gt = useGT();
+   const locale = useLocale();
+   const m = useMessages();
++  const copy = useWorkspaceText();
+   const periods = resolution === "hour" ? hours : days;
+   const totals: readonly (DailyTotals | HourlyTotals)[] = resolution === "hour" ? hourly : daily;
+   const byPeriod = new Map(
+@@ -454,7 +475,9 @@ export function UsageProviderChart({
+   const formatPeriod = (period: string) =>
+     resolution === "hour"
+       ? formatHourShort(period, timeZone, hour12, locale)
+-      : formatDayShort(period, locale);
++      : resolution === "month" || days[0]?.slice(0, 4) !== days.at(-1)?.slice(0, 4)
++        ? period
++        : formatDayShort(period, locale);
+   const formatTooltipPeriod = (period: string) =>
+     resolution === "hour" && referenceTime !== undefined
+       ? formatRelativeHourShort(period, referenceTime, timeZone, hour12, m, locale)
+@@ -532,12 +555,12 @@ export function UsageProviderChart({
+       >
+         <span>{periods[0] === undefined ? "" : formatPeriod(periods[0])}</span>
+         <span>
+-          {periods[Math.floor(periods.length / 2)] === undefined
++          {periods.length < 3 || periods[Math.floor(periods.length / 2)] === undefined
+             ? ""
+             : formatPeriod(periods[Math.floor(periods.length / 2)] ?? "")}
+         </span>
+         <span>
+-          {periods[periods.length - 1] === undefined
++          {periods.length < 2 || periods[periods.length - 1] === undefined
+             ? ""
+             : formatPeriod(periods[periods.length - 1] ?? "")}
+         </span>
+@@ -548,17 +571,27 @@ export function UsageProviderChart({
+       <div className="sr-only">
+         <table>
+           <caption>
+-            {resolution === "hour"
++            {resolution === "month"
+               ? metric === "tokens"
+-                ? gt`Hourly processed tokens by provider`
+-                : gt`Hourly cost by provider`
+-              : metric === "tokens"
+-                ? gt`Daily processed tokens by provider`
+-                : gt`Daily cost by provider`}
++                ? copy.monthTokens
++                : copy.monthCost
++              : resolution === "hour"
++                ? metric === "tokens"
++                  ? gt`Hourly processed tokens by provider`
++                  : gt`Hourly cost by provider`
++                : metric === "tokens"
++                  ? gt`Daily processed tokens by provider`
++                  : gt`Daily cost by provider`}
+           </caption>
+           <thead>
+             <tr>
+-              <th scope="col">{resolution === "hour" ? gt`Hour` : gt`Day`}</th>
++              <th scope="col">
++                {resolution === "hour"
++                  ? gt`Hour`
++                  : resolution === "month"
++                    ? copy.monthLabel
++                    : gt`Day`}
++              </th>
+               {providers.map((provider) => (
+                 <th key={provider} scope="col">
+                   {PROVIDER_PRESENTATION[provider].label}
+diff --git a/apps/web/src/components/usage/usageHistory.test.ts b/apps/web/src/components/usage/usageHistory.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9b406da44c4cd0faaf32c28127b89291c496fb8
+--- /dev/null
++++ b/apps/web/src/components/usage/usageHistory.test.ts
+@@ -0,0 +1,43 @@
++import { expect, it } from "vite-plus/test";
++import { FIRST_USAGE_DAY, usageChartRange, usagePageTotals, usagePeriods } from "./usageHistory";
++
++it("clips the epoch to actual usage, clamps pages and leaves no holes across leap days", () => {
++  const page = (offset: number) =>
++    usageChartRange(FIRST_USAGE_DAY, "2026-12-23", "2023-12-15", offset, true);
++  expect(page(0)).toMatchObject({ start: "2026-10-01", end: "2026-12-23" });
++  expect(page(1)).toMatchObject({ start: "2026-07-01", end: "2026-09-30" });
++  expect(page(500).start).toBe("2023-12-15");
++  const days = [];
++  for (let i = page(0).oldest; i >= 0; i--) {
++    const part = usagePeriods(page(i), false);
++    expect(part.length).toBeLessThanOrEqual(92);
++    days.push(...part);
++  }
++  expect(days).toContain("2024-02-29");
++  expect(days).toEqual(
++    usagePeriods(usageChartRange("2023-12-15", "2026-12-23", undefined, 0, false), false),
++  );
++  expect(
++    usagePeriods(usageChartRange(FIRST_USAGE_DAY, "2026-12-23", undefined, 0, true), false),
++  ).toEqual(["2026-12-23"]);
++});
++it("keeps a 90-day preset intact and sums all providers only within the visible months", () => {
++  const fixed = usageChartRange("2026-09-25", "2026-12-23", undefined, 0, false);
++  expect(usagePeriods(fixed, false)).toHaveLength(90);
++  const range = usageChartRange("2026-01-01", "2026-12-23", undefined, 0, true);
++  expect(usagePeriods(range, true)).toEqual(["2026-10", "2026-11", "2026-12"]);
++  const rows = ["2026-09-30", "2026-10-01", "2026-10-31"].map((day) => ({
++    day,
++    totalTokens: 30,
++    costUsd: 3,
++    byProvider: new Map([
++      ["claude" as const, { totalTokens: 10, costUsd: 1 }],
++      ["antigravity" as const, { totalTokens: 20, costUsd: 2 }],
++    ]),
++  }));
++  const months = usagePageTotals(rows, range, true);
++  expect(months).toHaveLength(1);
++  expect(months[0]).toMatchObject({ day: "2026-10", totalTokens: 60, costUsd: 6 });
++  expect(months[0]?.byProvider.get("antigravity")?.totalTokens).toBe(40);
++  expect(rows[1]?.byProvider.get("claude")?.totalTokens).toBe(10);
++});
+diff --git a/apps/web/src/components/usage/usageHistory.ts b/apps/web/src/components/usage/usageHistory.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c35952bc202ae44d0038c8a2ed7651c957db6ee2
+--- /dev/null
++++ b/apps/web/src/components/usage/usageHistory.ts
+@@ -0,0 +1,67 @@
++import type { DailyTotals } from "@t3tools/shared/usageMerge";
++import { enumerateDays } from "@t3tools/shared/usageFormat";
++
++export const FIRST_USAGE_DAY = "1970-01-01";
++
++function monthIndex(day: string) {
++  return Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
++}
++
++// The API needs an open-ended lower bound. The chart only needs the current page.
++export function usageChartRange(
++  since: string,
++  until: string,
++  firstRecord: string | undefined,
++  offset: number,
++  paginate: boolean,
++) {
++  const first = since === FIRST_USAGE_DAY ? (firstRecord ?? until) : since;
++  const lastMonth = monthIndex(until);
++  const oldest = paginate ? Math.max(0, Math.floor((lastMonth - monthIndex(first)) / 3)) : 0;
++  const page = Math.max(0, Math.min(offset, oldest));
++  const endMonth = lastMonth - page * 3;
++  const boundary = (delta: number, day: number) =>
++    new Date(Date.UTC(Math.floor(endMonth / 12), (endMonth % 12) + delta, day))
++      .toISOString()
++      .slice(0, 10);
++  const start = page === oldest ? first : boundary(-2, 1);
++  const end = page === 0 ? until : boundary(1, 0);
++  return { first, start, end, page, oldest };
++}
++
++export type UsageChartRange = ReturnType<typeof usageChartRange>;
++
++export function usagePeriods(range: UsageChartRange, monthly: boolean) {
++  const days = enumerateDays(range.start, range.end);
++  return monthly ? [...new Set(days.map((day) => day.slice(0, 7)))] : days;
++}
++
++// Use the already filtered and deduplicated daily buckets. Session counts stay on the full summary.
++export function usagePageTotals(
++  rows: readonly DailyTotals[],
++  range: UsageChartRange,
++  monthly: boolean,
++): readonly DailyTotals[] {
++  const visible = rows.filter((row) => row.day >= range.start && row.day <= range.end);
++  if (!monthly) return visible;
++  const months = new Map<string, DailyTotals>();
++  for (const row of visible) {
++    const day = row.day.slice(0, 7);
++    const prev = months.get(day);
++    const byProvider = new Map(prev?.byProvider);
++    for (const [provider, value] of row.byProvider) {
++      const base = byProvider.get(provider);
++      byProvider.set(provider, {
++        costUsd: (base?.costUsd ?? 0) + value.costUsd,
++        totalTokens: (base?.totalTokens ?? 0) + value.totalTokens,
++      });
++    }
++    months.set(day, {
++      day,
++      costUsd: (prev?.costUsd ?? 0) + row.costUsd,
++      totalTokens: (prev?.totalTokens ?? 0) + row.totalTokens,
++      byProvider,
++    });
++  }
++  return [...months.values()];
++}
 diff --git a/apps/web/src/components/usage/usagePagePreferences.ts b/apps/web/src/components/usage/usagePagePreferences.ts
-index 1aeaefc43da12b6834fd5c7c89c14d238d0a2878..eee20413e7a9b821fc1b829ececa1bdb08f62de0 100644
+index 1aeaefc43da12b6834fd5c7c89c14d238d0a2878..ccf972f147d71db0c65e9c79e563d54fe8756b6c 100644
 --- a/apps/web/src/components/usage/usagePagePreferences.ts
 +++ b/apps/web/src/components/usage/usagePagePreferences.ts
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
 -import { UsageProviderKind } from "@t3tools/contracts";
 +import { makeWindow } from "@t3tools/shared/usageFormat";
 +import { UsageDay, UsageProviderKind, type UsageSummaryInput } from "@t3tools/contracts";
++import { FIRST_USAGE_DAY } from "./usageHistory";
  import * as Schema from "effect/Schema";
  
  import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
-@@ -6,7 +7,8 @@ import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalSt
+@@ -6,7 +8,9 @@ import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalSt
  const STORAGE_KEY = "t3code:usage-page-preferences:v1";
  const UsagePagePreferencesSchema = Schema.Struct({
    metric: Schema.Literals(["cost", "tokens", "limits"]),
 -  windowDays: Schema.Literals([1, 7, 30, 90]),
 +  windowDays: Schema.Literals([1, 7, 30, 90, "year", "all", "custom"]),
 +  customDates: Schema.optional(Schema.Struct({ from: UsageDay, to: UsageDay })),
++  monthly: Schema.optional(Schema.Boolean),
    hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
  });
  export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
-@@ -29,3 +31,20 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
+@@ -29,3 +33,23 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
      console.error("Could not save Usage page preferences.", error);
    }
  }
-+
-+export const FIRST_USAGE_DAY = UsageDay.make("1970-01-01");
 +
 +export function usageWindow(prefs: UsagePagePreferences, now = new Date()): UsageSummaryInput {
 +  const period = prefs.windowDays;
@@ -3588,9 +4216,14 @@ index 1aeaefc43da12b6834fd5c7c89c14d238d0a2878..eee20413e7a9b821fc1b829ececa1bdb
 +  if (period === "year") {
 +    return { ...base, sinceDay: UsageDay.make(base.untilDay.slice(0, 4) + "-01-01") };
 +  }
-+  if (period === "all") return { ...base, sinceDay: FIRST_USAGE_DAY };
++  if (period === "all") return { ...base, sinceDay: UsageDay.make(FIRST_USAGE_DAY) };
 +  const range = prefs.customDates;
-+  if (range !== undefined && range.from <= range.to && range.to <= base.untilDay) {
++  if (
++    range !== undefined &&
++    range.from >= FIRST_USAGE_DAY &&
++    range.from <= range.to &&
++    range.to <= base.untilDay
++  ) {
 +    return { ...base, sinceDay: range.from, untilDay: range.to };
 +  }
 +  return base;

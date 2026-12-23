@@ -1,4 +1,9 @@
 {
+  "prevMonths": "前三个月",
+  "nextMonths": "后三个月",
+  "chartPeriod": "图表和时间明细",
+  "historyTotal": "统计范围",
+  "chartGrouping": "图表粒度",
   "thisYear": "今年",
   "allTime": "全部历史",
   "pickDates": "自定义",
