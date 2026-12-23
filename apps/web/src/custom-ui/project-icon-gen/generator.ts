@@ -12,21 +12,28 @@ import {
 } from "./config";
 import { getIconGenCopy } from "./i18n";
 import { generateIconImage, type FetchLike, type GeneratedIconResult } from "./imageProviders";
+import { isProjectIconSynced } from "./serverSyncHelpers";
 import {
   buildProjectIconKey,
+  clearAllProjectIcons,
   collectProjectTargets,
   consumeProjectCreatedMark,
+  deleteProjectIcon,
+  getAllStoredIcons,
   getLatestProjects,
   hasRepoFavicon,
   isEnhancementsEnabled,
   isProjectSeen,
   lookupProjectIcon,
   markEnvironmentHydrated,
+  markProjectIconSynced,
   markProjectsSeen,
   saveProjectIcon,
   setProjectStatus,
   type IconStoreSnapshot,
+  type ProjectIconTarget,
   type ProjectLike,
+  type StoredProjectIcon,
 } from "./store";
 
 export interface CodexStatusSummary {
@@ -53,12 +60,28 @@ export type CodexStatusReaderFn = (
   preferredEnvironmentId?: string | null,
 ) => CodexStatusSummary;
 
+export interface ServerIconSyncResult {
+  readonly ok: boolean;
+  readonly faviconPath?: string | undefined;
+  readonly skipped?: boolean | undefined;
+  readonly error?: string | undefined;
+}
+
+export type ServerIconSyncFn = (input: {
+  readonly target: ProjectIconTarget;
+  readonly dataUrl: string;
+}) => Promise<ServerIconSyncResult>;
+
+export type ServerIconClearFn = (target: ProjectIconTarget) => Promise<void>;
+
 export interface GenerateIconOutcome {
   readonly ok: boolean;
   readonly reason?: string;
   readonly error?: string;
   readonly dataUrl?: string;
   readonly keys?: readonly string[];
+  readonly syncedToServer?: boolean | undefined;
+  readonly syncError?: string | undefined;
 }
 
 const MAX_HTTP_CONCURRENCY = 2;
@@ -80,6 +103,8 @@ const inFlightByKey = new Map<string, Promise<GenerateIconOutcome>>();
 let toastHandler: ((payload: IconGenToastPayload) => void) | null = null;
 let codexImageGenerator: CodexImageGeneratorFn | null = null;
 let codexStatusReader: CodexStatusReaderFn | null = null;
+let serverIconSync: ServerIconSyncFn | null = null;
+let serverIconClear: ServerIconClearFn | null = null;
 
 export function registerToastHandler(fn: ((payload: IconGenToastPayload) => void) | null): void {
   toastHandler = typeof fn === "function" ? fn : null;
@@ -91,6 +116,14 @@ export function registerCodexImageGenerator(fn: CodexImageGeneratorFn | null): v
 
 export function registerCodexStatusReader(fn: CodexStatusReaderFn | null): void {
   codexStatusReader = typeof fn === "function" ? fn : null;
+}
+
+export function registerServerIconSync(fn: ServerIconSyncFn | null): void {
+  serverIconSync = typeof fn === "function" ? fn : null;
+}
+
+export function registerServerIconClear(fn: ServerIconClearFn | null): void {
+  serverIconClear = typeof fn === "function" ? fn : null;
 }
 
 export function getCodexStatus(
@@ -221,6 +254,43 @@ async function runImageBackend(input: {
   });
 }
 
+async function syncTargetsToServer(
+  targets: readonly ProjectIconTarget[],
+  dataUrl: string,
+  options: { readonly source: "manual" | "auto"; readonly overwriteRepoFavicon: boolean },
+): Promise<{
+  readonly syncedCount: number;
+  readonly attemptedCount: number;
+  readonly errors: readonly string[];
+}> {
+  if (!serverIconSync) {
+    return { syncedCount: 0, attemptedCount: 0, errors: [] };
+  }
+  let syncedCount = 0;
+  let attemptedCount = 0;
+  const errors: string[] = [];
+
+  for (const target of targets) {
+    const canSync =
+      options.source === "manual" || options.overwriteRepoFavicon || !hasRepoFavicon(target.project);
+    if (!canSync) continue;
+    attemptedCount += 1;
+    try {
+      const res = await serverIconSync({ target, dataUrl });
+      if (res.ok && res.faviconPath) {
+        await markProjectIconSynced(target.key, res.faviconPath);
+        syncedCount += 1;
+      } else {
+        errors.push(res.error || "Server sync failed");
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return { syncedCount, attemptedCount, errors };
+}
+
 export async function generateProjectIcon(
   projectOrGroup: ProjectLike,
   options: {
@@ -292,13 +362,44 @@ export async function generateProjectIcon(
         model: result.model || config.model,
         title: projectName,
       });
-      if (!silent) {
-        emitToast({
-          type: "success",
-          title: copy.toastSuccessTitle(projectName),
+
+      let syncSummary: {
+        readonly syncedCount: number;
+        readonly attemptedCount: number;
+        readonly errors: readonly string[];
+      } = { syncedCount: 0, attemptedCount: 0, errors: [] };
+
+      if (config.syncToServer && serverIconSync) {
+        syncSummary = await syncTargetsToServer(targets, result.dataUrl, {
+          source,
+          overwriteRepoFavicon: config.overwriteRepoFavicon,
         });
       }
-      return { ok: true, dataUrl: result.dataUrl, keys: targets.map((t) => t.key) };
+
+      const syncedToServer = syncSummary.attemptedCount > 0 && syncSummary.errors.length === 0;
+      const syncError = syncSummary.errors[0];
+
+      if (!silent) {
+        if (syncError) {
+          emitToast({
+            type: "warning",
+            title: copy.toastSuccessTitle(projectName),
+            description: copy.toastSyncWarnDesc(syncError),
+          });
+        } else {
+          emitToast({
+            type: "success",
+            title: copy.toastSuccessTitle(projectName),
+          });
+        }
+      }
+      return {
+        ok: true,
+        dataUrl: result.dataUrl,
+        keys: targets.map((t) => t.key),
+        syncedToServer,
+        ...(syncError ? { syncError } : {}),
+      };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn("[project-icon-gen] Icon generation failed", {
@@ -552,6 +653,253 @@ export async function testGenerateIcon(
   };
 }
 
+export function getUnsyncedIconEntries(
+  projects: ReadonlyArray<ProjectLike>,
+  config: IconGenConfig = getConfig(),
+  snapshot?: IconStoreSnapshot,
+): Array<{ readonly project: ProjectLike; readonly record: StoredProjectIcon }> {
+  if (!Array.isArray(projects)) return [];
+  const uniqueByKey = new Map<
+    string,
+    { readonly project: ProjectLike; readonly record: StoredProjectIcon }
+  >();
+  for (const project of projects) {
+    if (!isEligibleProject(project)) continue;
+    if (project.projectIcon) continue;
+    const record = lookupProjectIcon(project, [], snapshot);
+    if (!record?.dataUrl) continue;
+    if (record.source !== "manual" && !config.overwriteRepoFavicon && hasRepoFavicon(project)) {
+      continue;
+    }
+    if (isProjectIconSynced(record, project)) continue;
+    const key = buildProjectIconKey(project);
+    if (!key || uniqueByKey.has(key)) continue;
+    uniqueByKey.set(key, { project, record });
+  }
+  return Array.from(uniqueByKey.values());
+}
+
+export async function syncStoredProjectIcons(
+  projects: ReadonlyArray<ProjectLike>,
+  options: {
+    readonly locale?: string | undefined;
+    readonly onProgress?:
+      | ((progress: {
+          readonly completed: number;
+          readonly total: number;
+          readonly succeeded: number;
+          readonly failed: number;
+        }) => void)
+      | undefined;
+  } = {},
+): Promise<{
+  readonly total: number;
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly reason?: string;
+  readonly failures?: ReadonlyArray<{ readonly name: string; readonly error: string }>;
+}> {
+  const { locale = "en", onProgress } = options;
+  const copy = getIconGenCopy(locale);
+  if (!serverIconSync) {
+    return { total: 0, succeeded: 0, failed: 0, reason: "bridge-unavailable" };
+  }
+
+  const entries = getUnsyncedIconEntries(projects, getConfig());
+  const total = entries.length;
+  if (total === 0) {
+    emitToast({
+      type: "info",
+      title: copy.syncNone,
+    });
+    return { total: 0, succeeded: 0, failed: 0 };
+  }
+
+  let completed = 0;
+  let succeeded = 0;
+  let failed = 0;
+  const failures: Array<{ readonly name: string; readonly error: string }> = [];
+  onProgress?.({ completed, total, succeeded, failed });
+
+  for (const { project, record } of entries) {
+    const targets = collectProjectTargets(project);
+    const primaryTarget = targets[0];
+    const name = project.title || extractFolderName(project.workspaceRoot) || "project";
+    if (!primaryTarget) {
+      completed += 1;
+      failed += 1;
+      failures.push({ name, error: "no-target" });
+      onProgress?.({ completed, total, succeeded, failed });
+      continue;
+    }
+
+    const summary = await syncTargetsToServer([primaryTarget], record.dataUrl, {
+      source: "manual",
+      overwriteRepoFavicon: true,
+    });
+    completed += 1;
+    if (summary.errors.length === 0 && summary.syncedCount > 0) {
+      succeeded += 1;
+    } else {
+      failed += 1;
+      failures.push({ name, error: summary.errors[0] || "sync-failed" });
+    }
+    onProgress?.({ completed, total, succeeded, failed });
+  }
+
+  emitToast({
+    type: failed > 0 ? "warning" : "success",
+    title: copy.syncDone(succeeded, failed),
+    ...(failures.length > 0 ? { description: copy.batchErrorSummary(failures) } : {}),
+  });
+  return { total, succeeded, failed, failures };
+}
+
+export async function syncSingleStoredIcon(
+  item: StoredProjectIcon,
+  projects: ReadonlyArray<ProjectLike>,
+  options: { readonly locale?: string | undefined } = {},
+): Promise<ServerIconSyncResult> {
+  const { locale = "en" } = options;
+  const copy = getIconGenCopy(locale);
+  if (!serverIconSync) {
+    return { ok: false, error: "Server sync bridge is not ready" };
+  }
+
+  const matched =
+    projects.find(
+      (p) =>
+        (item.environmentId &&
+          item.projectId &&
+          p.environmentId === item.environmentId &&
+          p.id === item.projectId) ||
+        buildProjectIconKey(p) === item.key,
+    ) ?? null;
+
+  const target: ProjectIconTarget = matched
+    ? (collectProjectTargets(matched)[0] ?? {
+        key: item.key,
+        projectId: item.projectId,
+        environmentId: item.environmentId,
+        workspaceRoot: item.workspaceRoot,
+        title: item.title,
+        project: matched,
+      })
+    : {
+        key: item.key,
+        projectId: item.projectId,
+        environmentId: item.environmentId,
+        workspaceRoot: item.workspaceRoot,
+        title: item.title,
+        project: {
+          id: item.projectId,
+          environmentId: item.environmentId,
+          workspaceRoot: item.workspaceRoot,
+          title: item.title,
+        },
+      };
+
+  const name = target.title || extractFolderName(target.workspaceRoot) || item.key;
+  const summary = await syncTargetsToServer([target], item.dataUrl, {
+    source: "manual",
+    overwriteRepoFavicon: true,
+  });
+
+  if (summary.errors.length === 0 && summary.syncedCount > 0) {
+    emitToast({
+      type: "success",
+      title: copy.toastSyncSuccessTitle(name),
+    });
+    return { ok: true };
+  }
+
+  const error = summary.errors[0] || "Server sync failed";
+  emitToast({
+    type: "error",
+    title: copy.toastSyncErrorTitle(name),
+    description: error,
+  });
+  return { ok: false, error };
+}
+
+export async function removeProjectIcon(
+  targets: ProjectLike | ReadonlyArray<string | ProjectIconTarget> | null | undefined,
+  liveProjects: ReadonlyArray<ProjectLike> = [],
+): Promise<void> {
+  if (!targets) return;
+  const storedByKey = new Map(getAllStoredIcons().map((item) => [item.key, item]));
+  const rawList: Array<string | ProjectIconTarget> = Array.isArray(targets)
+    ? [...targets]
+    : collectProjectTargets(targets as ProjectLike);
+
+  const resolvedTargets: ProjectIconTarget[] = [];
+  for (const entry of rawList) {
+    if (typeof entry !== "string") {
+      resolvedTargets.push(entry);
+      continue;
+    }
+    const stored = storedByKey.get(entry);
+    const live = liveProjects.find((p) => buildProjectIconKey(p) === entry) ?? null;
+    resolvedTargets.push({
+      key: entry,
+      projectId: live?.id ?? stored?.projectId ?? null,
+      environmentId: live?.environmentId ?? stored?.environmentId ?? null,
+      workspaceRoot: live?.workspaceRoot ?? stored?.workspaceRoot ?? null,
+      title: live?.displayName || live?.title || stored?.title || "",
+      project: live ?? {
+        id: stored?.projectId ?? null,
+        environmentId: stored?.environmentId ?? null,
+        workspaceRoot: stored?.workspaceRoot ?? null,
+        title: stored?.title ?? "",
+      },
+    });
+  }
+
+  await deleteProjectIcon(rawList);
+  if (serverIconClear && resolvedTargets.length > 0) {
+    await Promise.allSettled(resolvedTargets.map((target) => serverIconClear!(target)));
+  }
+}
+
+export async function removeAllProjectIcons(
+  liveProjects: ReadonlyArray<ProjectLike> = [],
+): Promise<void> {
+  const byKey = new Map<string, ProjectIconTarget>();
+  for (const item of getAllStoredIcons()) {
+    const live = liveProjects.find((p) => buildProjectIconKey(p) === item.key) ?? null;
+    byKey.set(item.key, {
+      key: item.key,
+      projectId: live?.id ?? item.projectId,
+      environmentId: live?.environmentId ?? item.environmentId,
+      workspaceRoot: live?.workspaceRoot ?? item.workspaceRoot,
+      title: live?.displayName || live?.title || item.title,
+      project: live ?? {
+        id: item.projectId,
+        environmentId: item.environmentId,
+        workspaceRoot: item.workspaceRoot,
+        title: item.title,
+      },
+    });
+  }
+  for (const proj of liveProjects) {
+    const key = buildProjectIconKey(proj);
+    if (!key || byKey.has(key)) continue;
+    byKey.set(key, {
+      key,
+      projectId: proj.id ?? null,
+      environmentId: proj.environmentId ?? null,
+      workspaceRoot: proj.workspaceRoot ?? null,
+      title: proj.displayName || proj.title || "",
+      project: proj,
+    });
+  }
+
+  await clearAllProjectIcons();
+  if (serverIconClear && byKey.size > 0) {
+    await Promise.allSettled(Array.from(byKey.values(), (target) => serverIconClear!(target)));
+  }
+}
+
 export function resetGeneratorForTests(): void {
   for (const lane of Object.values(lanes)) {
     lane.queue.length = 0;
@@ -561,4 +909,6 @@ export function resetGeneratorForTests(): void {
   toastHandler = null;
   codexImageGenerator = null;
   codexStatusReader = null;
+  serverIconSync = null;
+  serverIconClear = null;
 }
