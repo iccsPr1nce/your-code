@@ -99,6 +99,7 @@ export function WorkspaceSettings() {
             </Select>
           }
         />
+        {toggle("recentScratch", copy.recentScratchHint)}
         {isWindowsPlatform(navigator.platform) &&
           toggle("autoHideCompletions", copy.autoHideCompletionsHint)}
         {toggle("sideChats", copy.taskHint)}

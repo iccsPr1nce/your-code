@@ -67,6 +67,8 @@
   "autoHideCompletionsHint": "Use the Windows banner duration. Clicking a notification in Notification Center may not reopen the thread. Turn this off to keep completion banners on screen.",
   "notificationsHint": "Show unread completions and requests first, then running threads. Read completions stay in place until you switch threads.",
   "notificationOrder": "Thread order",
+  "recentScratch": "Sort No project chats by last message",
+  "recentScratchHint": "In grouped views, show chats with the newest messages or replies first. Pins and other projects keep their order.",
   "notificationOrders": {
     "original": "Return to original position",
     "recent": "Most recent activity"

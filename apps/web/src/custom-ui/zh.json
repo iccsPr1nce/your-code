@@ -67,6 +67,8 @@
   "autoHideCompletionsHint": "横幅按系统设置的时长显示。收起后，从通知中心点击可能无法跳回会话。关闭后，完成通知会保留到手动处理。",
   "notificationsHint": "待查看和待处理的会话排在最前，工作中的会话紧随其后。切换会话时，已读卡片才离开优先区。",
   "notificationOrder": "会话排序模式",
+  "recentScratch": "「无项目」会话按最后消息排序",
+  "recentScratchHint": "分组显示时，最近发过消息或收到回复的无项目会话排在前面。置顶和其他项目的顺序不变。",
   "notificationOrders": {
     "original": "已读后回到原位",
     "recent": "按最近活动时间"
