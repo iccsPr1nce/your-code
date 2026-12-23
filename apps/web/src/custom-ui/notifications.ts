@@ -23,12 +23,41 @@ export function unreadResult(t: EnvironmentThreadShell, visits: Visits) {
   // null is an explicit never-visited watermark. Undefined belongs to legacy environments.
   return t.lastVisitedAt === null || hasUnseenCompletion({ latestRun: t.latestRun, lastVisitedAt });
 }
+function activityTime(thread: EnvironmentThreadShell) {
+  return Date.parse(resolveThreadActivityTimestamp(thread) ?? thread.createdAt) || 0;
+}
+
+function hasRunningWork(thread: EnvironmentThreadShell) {
+  return (
+    threadRuntimeIsActive(thread.runtime) ||
+    (thread.runtime?.status === "idle" && thread.pendingBackgroundTasks.length > 0) ||
+    thread.remoteWorking ||
+    (thread.runningSubagentCount ?? 0) > 0
+  );
+}
+
+// Sidebar partitions omit side chats. Capture their activity before partitioning,
+// keeping each parent in its own environment and leaving its read state alone.
+function workingSideChats(shells: readonly EnvironmentThreadShell[]) {
+  const latest = new Map<string, number>();
+  for (const chat of shells) {
+    const { sideChat, parentThreadId } = chat.lineage;
+    if (!sideChat || !parentThreadId || chat.archivedAt || !hasRunningWork(chat)) continue;
+    const parent = scopedThreadKey(scopeThreadRef(chat.environmentId, parentThreadId));
+    latest.set(parent, Math.max(latest.get(parent) ?? 0, activityTime(chat)));
+  }
+  return latest;
+}
+
 // Resolve activity once per row. Reading a thread does not change its activity.
-export function byRecentActivity(threads: readonly EnvironmentThreadShell[]) {
+export function byRecentActivity(
+  threads: readonly EnvironmentThreadShell[],
+  sideActivity?: ReadonlyMap<string, number>,
+) {
   return threads
     .map((thread) => ({
       thread,
-      at: Date.parse(resolveThreadActivityTimestamp(thread) ?? thread.createdAt) || 0,
+      at: Math.max(activityTime(thread), sideActivity?.get(key(thread)) ?? 0),
     }))
     .sort((a, b) => b.at - a.at)
     .map(({ thread }) => thread);
@@ -89,8 +118,10 @@ export function usePriorityThreads(
   working: readonly EnvironmentThreadShell[],
   enabled: boolean,
   shownKey: string | null,
+  shells: readonly EnvironmentThreadShell[],
 ) {
   const visits = useUiStateStore((s) => s.threadLastVisitedAtById);
+  const sideActivity = enabled ? workingSideChats(shells) : undefined;
   // Hold only a completion that was unread while shown. Opening old history
   // must not promote it, and a new run must use its own status.
   const [held, setHeld] = useState<{ key: string; runId: string } | null>(null);
@@ -125,15 +156,11 @@ export function usePriorityThreads(
       nextHeld = { key: shownKey, runId: t.latestRun.runId };
     }
     if (needsAttention || keepShown) pending.push(t);
-    else if (
-      threadRuntimeIsActive(t.runtime) ||
-      (t.runtime?.status === "idle" && t.pendingBackgroundTasks.length > 0) ||
-      t.remoteWorking ||
-      (t.runningSubagentCount ?? 0) > 0
-    )
-      running.push(t);
+    else if (hasRunningWork(t) || sideActivity?.has(key(t))) running.push(t);
   }
   if (nextHeld !== held) setHeld(nextHeld);
-  const threads = enabled ? [...byRecentActivity(pending), ...byRecentActivity(running)] : [];
+  const threads = enabled
+    ? [...byRecentActivity(pending), ...byRecentActivity(running, sideActivity)]
+    : [];
   return { threads, keys: new Set(threads.map(key)), unread };
 }

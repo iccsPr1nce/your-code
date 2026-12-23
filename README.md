@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip"><b>下载 v0.4.0 前端 ZIP</b></a> |
+  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.4.1/Your-Code-v0.4.1.zip"><b>下载 v0.4.1 前端 ZIP</b></a> |
   <a href="https://github.com/iccsPr1nce/your-code/releases">版本记录</a> |
   <a href="WORKSPACE-UI.md">使用指南</a> |
   <a href="#从源码构建">从源码构建</a> |
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/Release-v0.4.0-0d9488" alt="Release v0.4.0" /></a>
+  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.4.1"><img src="https://img.shields.io/badge/Release-v0.4.1-0d9488" alt="Release v0.4.1" /></a>
   <a href="https://github.com/pingdotgg/t3code/tree/v0.1.17"><img src="https://img.shields.io/badge/T3%20Code-v0.1.17-334155" alt="Based on T3 Code v0.1.17" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb" alt="MIT License" /></a>
 </p>
@@ -70,7 +70,7 @@
 
 **无项目会话。** 分组显示时，「无项目」会话默认按最后一条消息从新到旧排列。旧聊天收到新回复也会排到前面。可在「设置 → 前端强化 → 会话与通知」关闭此项。
 
-**会话与通知排序。** 点击侧栏铃铛开启通知排序，待查看、待处理和工作中的会话优先显示。在「设置 → 前端强化 → 会话与通知」可选「已读后回到原位」或「按最近活动时间」。打开未读的完成会话后，切到其他会话时卡片才离开优先区。时间模式将活跃会话按最近活动从新到旧排列，切回原模式即可恢复置顶和分组。Windows 完成通知默认按系统设置自动收起，也可切回常驻。
+**会话与通知排序。** 点击侧栏铃铛开启通知排序，待查看、待处理和工作中的会话优先显示。侧聊运行时，其主对话也按最近活动排入工作中的会话，多个侧聊共用一张卡片。在「设置 → 前端强化 → 会话与通知」可选「已读后回到原位」或「按最近活动时间」。打开未读的完成会话后，切到其他会话时卡片才离开优先区。时间模式将活跃会话按最近活动从新到旧排列，切回原模式即可恢复置顶和分组。Windows 完成通知默认按系统设置自动收起，也可切回常驻。
 
 **额度监控与底栏布局。** 点击账户明细里的额度窗口可固定到底栏，再点一次恢复自动选择。也可单独隐藏某个账户。侧栏和底部工具行展示各账户的剩余额度和重置倒计时，点开可筛选只统计哪几台机器、手动刷新或调整 Agent 显示顺序，也支持按服务商查看各账户的等权平均值。额度栏默认与工具图标同行，也可移到工具图标上方或下方；单独成行时拖动上边缘调整高度，双击恢复自动高度。
 
@@ -102,7 +102,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.4.0.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip)**，完整解压到一个长期保留的目录。
+1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.4.1.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.1/Your-Code-v0.4.1.zip)**，完整解压到一个长期保留的目录。
 2. 先保存还没发送的草稿，在支持自定义前端的 T3 Code 桌面版里打开 **View → Use Custom Frontend…**（Windows 按 `Alt` 显示菜单，macOS 用顶部菜单）。
 3. 选中直接包含 `index.html` 和 `assets` 的文件夹。自定义前端能访问客户端的数据和功能，确认来源可信后再点 **Trust and Use**。
 4. 打开 **设置 → 前端强化** 按需调整开关。所有偏好只存在本机，发行包不带任何个人配置。
@@ -112,7 +112,7 @@
 
 ## Quick start
 
-Download **[Your-Code-v0.4.0.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.17`.
+Download **[Your-Code-v0.4.1.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.1/Your-Code-v0.4.1.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.17`.
 
 ## 工作原理与自定义
 
