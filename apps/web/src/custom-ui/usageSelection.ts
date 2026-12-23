@@ -4,7 +4,10 @@ import type { defaults } from "./preferences";
 export interface UsageSelectionReading {
   readonly id: string;
   readonly kind: "session" | "weekly" | "monthly" | "other";
+  readonly label?: string | undefined;
   readonly used: number;
+  readonly modelIds?: readonly string[] | undefined;
+  readonly providerIds?: readonly string[] | undefined;
 }
 
 export interface UsageSelectionChip<
@@ -13,6 +16,8 @@ export interface UsageSelectionChip<
   readonly key: string;
   readonly driver: string;
   readonly averaged?: boolean;
+  readonly isCurrent?: boolean | undefined;
+  readonly activeModel?: string | null | undefined;
   readonly pinnedWindowId?: string | undefined;
   readonly readings: readonly TReading[];
 }
@@ -121,7 +126,80 @@ export function applyUsageBarSelection<TChip extends UsageSelectionChip>(
     const pinnedWindowId = getPinnedUsageWindowId(storageKey, prefs);
     result.push(pinnedWindowId ? { ...chip, pinnedWindowId } : chip);
   }
-  return result;
+  return result.sort((a, b) => Number(b.isCurrent === true) - Number(a.isCurrent === true));
+}
+
+export function filterReadingsForActiveModel<TReading extends UsageSelectionReading>(
+  driver: string,
+  readings: readonly TReading[],
+  model: string | null | undefined,
+): readonly TReading[] {
+  if (!model || readings.length <= 1) return readings;
+  const normalized = model.trim().toLowerCase();
+  if (!normalized) return readings;
+  const providerPrefix = normalized.split("/")[0] ?? "";
+  let filtered = readings.filter((reading) => {
+    if (
+      reading.modelIds !== undefined &&
+      !reading.modelIds.some((id) => id.toLowerCase() === normalized)
+    ) {
+      return false;
+    }
+    if (
+      reading.providerIds !== undefined &&
+      !reading.providerIds.some((id) => id.toLowerCase() === providerPrefix)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (!filtered.length) filtered = [...readings];
+
+  if (driver === "antigravity") {
+    const family = /gemini/i.test(normalized)
+      ? "gemini"
+      : /^(claude|gpt|o[134])-|opus|sonnet|haiku/i.test(normalized)
+        ? "3p"
+        : null;
+    if (family) {
+      const bucketed = filtered.filter((reading) => {
+        const label = reading.label ?? "";
+        const bucket =
+          /^gemini[-_]/i.test(reading.id) || /^gemini\b/i.test(label)
+            ? "gemini"
+            : /^3p[-_]/i.test(reading.id) || /\b(claude|gpt)\b/i.test(label)
+              ? "3p"
+              : null;
+        return bucket === null || bucket === family;
+      });
+      if (bucketed.length) filtered = bucketed;
+    }
+  } else if (driver === "cursor") {
+    const isAutoFamily = /^(auto|default|grok|composer)/i.test(normalized);
+    const exact = filtered.filter((reading) =>
+      isAutoFamily ? reading.id === "autoPercentUsed" : reading.id === "apiPercentUsed",
+    );
+    if (exact.length) {
+      filtered = exact;
+    } else {
+      const fallback = filtered.filter((reading) =>
+        isAutoFamily ? reading.id !== "apiPercentUsed" : reading.id !== "autoPercentUsed",
+      );
+      if (fallback.length) filtered = fallback;
+    }
+  } else if (driver === "opencode") {
+    const scoped = filtered.filter(
+      (reading) => !reading.id.startsWith("go_") || normalized.startsWith("opencode-go/"),
+    );
+    if (scoped.length) filtered = scoped;
+  } else if (driver === "codex") {
+    if (filtered.some((reading) => reading.id === "primary" || reading.id === "secondary")) {
+      const planWindows = filtered.filter((reading) => reading.id !== "individual");
+      if (planWindows.length) filtered = planWindows;
+    }
+  }
+
+  return filtered.length ? filtered : readings;
 }
 
 function peakReading<TReading extends UsageSelectionReading>(
@@ -148,9 +226,14 @@ export function resolveUsageChipReadings<TChip extends UsageSelectionChip>(
       return { chip, highest: pinned, selected: [pinned] };
     }
   }
-  const highest = peakReading(readings);
-  const session = peakReading(readings.filter((reading) => reading.kind === "session"));
-  const weekly = peakReading(readings.filter((reading) => reading.kind === "weekly"));
+  const relevant = filterReadingsForActiveModel(
+    chip.driver,
+    readings,
+    chip.activeModel,
+  ) as readonly TReading[];
+  const highest = peakReading(relevant);
+  const session = peakReading(relevant.filter((reading) => reading.kind === "session"));
+  const weekly = peakReading(relevant.filter((reading) => reading.kind === "weekly"));
   const selected = [session, weekly].filter((reading): reading is TReading => reading !== null);
   if (!selected.length && highest) selected.push(highest);
   return { chip, highest, selected };

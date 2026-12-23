@@ -1,8 +1,7 @@
 import type { LimitAccount, LimitPool } from "@t3tools/shared/usageLimits";
-import { ChevronUp, RefreshCw, Gauge } from "lucide-react";
+import { ChevronUp, Gauge } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
-import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
@@ -18,6 +17,8 @@ export interface Reading {
   label: string;
   used: number;
   count: number;
+  modelIds?: readonly string[] | undefined;
+  providerIds?: readonly string[] | undefined;
 }
 
 export interface LimitChip {
@@ -25,6 +26,11 @@ export interface LimitChip {
   driver: LimitAccount["driver"];
   name: string;
   averaged?: boolean;
+  isCurrent?: boolean | undefined;
+  activeModel?: string | null | undefined;
+  accentColor?: string | undefined;
+  acpRegistryAgentId?: string | undefined;
+  acpRegistryIconUrl?: string | undefined;
   pinnedWindowId?: string | undefined;
   readings: readonly Reading[];
 }
@@ -154,9 +160,6 @@ export function UsageBar({
   chips,
   inline,
   showUsed,
-  refresh,
-  busy,
-  disabled,
   children,
   opened,
   setOpened,
@@ -165,9 +168,6 @@ export function UsageBar({
   inline: boolean;
   chips: readonly LimitChip[];
   showUsed: boolean;
-  refresh: () => void;
-  busy: boolean;
-  disabled: boolean;
   children: ReactNode;
   opened: boolean;
   setOpened: (open: boolean) => void;
@@ -244,15 +244,13 @@ export function UsageBar({
   };
   const available = sizes.available > 0 ? sizes.available : 15;
   const extra = available - sizes.preferred;
-  // The inline popup has its own refresh action. Give the readings first claim on space.
-  const showRefresh = !inline || (wanted !== "minimal" && extra >= 1.75);
   const showUnit =
     (!inline || wanted === "horizontal") &&
     !advanced &&
     wanted !== "minimal" &&
     available >= 6.5 &&
     extra >= 4.25;
-  const space = available - (showRefresh ? 1.25 : 0) - (showUnit ? 2.25 : 0) - 0.25;
+  const space = available - (showUnit ? 2.25 : 0) - 0.25;
   const full = sizes.preferred <= space + 0.25;
   const layout = wanted === "auto" ? (full ? "horizontal" : "stack") : wanted;
   const dense = wanted === "monitor" && !full;
@@ -324,6 +322,9 @@ export function UsageBar({
         <ProviderInstanceIcon
           driverKind={chip.driver}
           displayName={chip.name}
+          accentColor={chip.accentColor}
+          acpRegistryAgentId={chip.acpRegistryAgentId}
+          acpRegistryIconUrl={chip.acpRegistryIconUrl}
           className={dense ? "size-3" : "size-3.5"}
           iconClassName={dense ? "size-3" : "size-3.5"}
         />
@@ -418,17 +419,6 @@ export function UsageBar({
             {children}
           </PopoverPopup>
         </Popover>
-        {showRefresh && (
-          <Button
-            size="icon-micro"
-            variant="ghost"
-            aria-label={copy.refresh}
-            disabled={disabled || busy}
-            onClick={refresh}
-          >
-            <RefreshCw className={cn("size-3", busy && "animate-spin")} />
-          </Button>
-        )}
       </div>
     </div>
   );

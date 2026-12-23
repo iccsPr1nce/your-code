@@ -13,10 +13,22 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import type { EnvironmentId, ScopedThreadRef, ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderDriverKind,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedThreadRef,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import {
+  collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  hubRoutes,
+  instanceHubs,
   type LimitAccount,
   providersWithLimits,
   remainingPercent,
@@ -24,6 +36,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react";
 import { ArrowUpRight, ChevronRight, RefreshCw } from "lucide-react";
@@ -35,15 +48,24 @@ import {
   readUsagePagePreferences,
   saveUsagePagePreferences,
 } from "~/components/usage/usagePagePreferences";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
+import { draftModelSelectionApplies, threadHasStarted } from "~/lib/chatThreadActions";
 import { cn } from "~/lib/utils";
+import {
+  NO_PROVIDER_MODEL_SELECTION,
+  type ProviderInstanceEntry,
+  providerInstanceEntriesFor,
+  resolveProjectDefaultProviderModelSelection,
+  resolveSelectableProviderInstanceEntry,
+} from "~/providerInstances";
 import { useQuietThreadShell } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useWorkspaceText, useWorkspacePreferences } from "./preferences";
+import { useWorkspacePreferences, useWorkspaceText } from "./preferences";
 import {
   UsageBar,
   averageReadings,
@@ -52,17 +74,98 @@ import {
   type LimitChip,
 } from "./UsageBar";
 
+const isProviderDriverKind = Schema.is(ProviderDriverKind);
+const noEnvironmentSettingsAtom = Atom.make<ServerSettings | null>(null);
+
+function resolveActiveProviderEntry(input: {
+  entries: ReadonlyArray<ProviderInstanceEntry>;
+  providers: ReadonlyArray<ServerProvider>;
+  candidateInstanceIds: ReadonlyArray<ServerProvider["instanceId"] | null | undefined>;
+  started: boolean;
+  runtimeProviderName: string | null;
+  threadProviderId: string | null;
+  selectedProviderId: string | null;
+  lockedInstanceId: ServerProvider["instanceId"] | null | undefined;
+}): ProviderInstanceEntry | null {
+  let lockedProvider: ProviderDriverKind | null = null;
+  if (input.started) {
+    if (input.runtimeProviderName && isProviderDriverKind(input.runtimeProviderName)) {
+      lockedProvider = input.runtimeProviderName;
+    } else {
+      const threadProvider =
+        input.providers.find((p) => p.instanceId === input.threadProviderId)?.driver ??
+        input.threadProviderId;
+      const selectedProvider =
+        input.providers.find((p) => p.instanceId === input.selectedProviderId)?.driver ??
+        input.selectedProviderId;
+      if (threadProvider && isProviderDriverKind(threadProvider)) {
+        lockedProvider = threadProvider;
+      } else if (selectedProvider && isProviderDriverKind(selectedProvider)) {
+        lockedProvider = selectedProvider;
+      }
+    }
+  }
+  const requestedInstanceId = input.candidateInstanceIds.find(
+    (candidate) => candidate != null && candidate !== NO_PROVIDER_MODEL_SELECTION.instanceId,
+  );
+  const requestedDriverKind =
+    lockedProvider ??
+    input.entries.find((entry) => entry.instanceId === requestedInstanceId)?.driverKind ??
+    input.entries[0]?.driverKind ??
+    ProviderDriverKind.make("unconfigured");
+  const lockedContinuationGroupKey = lockedProvider
+    ? (input.entries.find((entry) => entry.instanceId === input.lockedInstanceId)
+        ?.continuationGroupKey ?? null)
+    : null;
+  const requiresExactInstance =
+    lockedProvider === "antigravity" &&
+    input.lockedInstanceId != null &&
+    lockedContinuationGroupKey === null;
+  const compatibleEntries = input.entries.filter(
+    (entry) =>
+      (!lockedProvider || entry.driverKind === lockedProvider) &&
+      (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
+      (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
+  );
+  return (
+    input.candidateInstanceIds
+      .map((candidate) =>
+        compatibleEntries.find(
+          (entry) => entry.instanceId === candidate && entry.enabled && entry.isAvailable,
+        ),
+      )
+      .find((entry) => entry !== undefined) ??
+    resolveSelectableProviderInstanceEntry(
+      compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
+      undefined,
+    ) ??
+    resolveSelectableProviderInstanceEntry(compatibleEntries, undefined) ??
+    null
+  );
+}
+
 type LimitsProps = {
   current: ScopedThreadRef | null;
+  draftId?: DraftId | null;
+  draftProjectId?: ProjectId | null;
   fallbackEnvironmentId: EnvironmentId | null;
   children: (usageBar: ReactNode) => ReactNode;
 };
-export function AccountLimits({ current, fallbackEnvironmentId, children }: LimitsProps) {
+
+export function AccountLimits({
+  current,
+  draftId = null,
+  draftProjectId = null,
+  fallbackEnvironmentId,
+  children,
+}: LimitsProps) {
   const [prefs, setPrefs] = useWorkspacePreferences();
   if (!prefs.enabled || !(prefs.limits || prefs.limitsBar)) return children(null);
   return (
     <LimitsPanel
       current={current}
+      draftId={draftId}
+      draftProjectId={draftProjectId}
       fallbackEnvironmentId={fallbackEnvironmentId}
       prefs={prefs}
       setPrefs={setPrefs}
@@ -74,6 +177,8 @@ export function AccountLimits({ current, fallbackEnvironmentId, children }: Limi
 
 function LimitsPanel({
   current,
+  draftId = null,
+  draftProjectId = null,
   fallbackEnvironmentId,
   prefs,
   setPrefs,
@@ -87,12 +192,22 @@ function LimitsPanel({
   const copy = useWorkspaceText();
   const m = useMessages();
   const all = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const presentations = selectUsageEnvironments(
-    all,
-    current?.environmentId ?? fallbackEnvironmentId,
-    prefs,
-  );
+  const activeEnvironmentId = current?.environmentId ?? fallbackEnvironmentId;
+  const presentations = selectUsageEnvironments(all, activeEnvironmentId, prefs);
   const shell = useQuietThreadShell(current);
+  const activeEnvironmentSettings = useAtomValue(
+    activeEnvironmentId
+      ? serverEnvironment.settingsValueAtom(activeEnvironmentId)
+      : noEnvironmentSettingsAtom,
+  );
+  const composerTarget = current ?? draftId ?? null;
+  const composerDraft = useComposerDraftStore((store) =>
+    composerTarget ? store.getComposerDraft(composerTarget) : null,
+  );
+  const stickyActiveProvider = useComposerDraftStore((store) => store.stickyActiveProvider);
+  const stickyModelByProvider = useComposerDraftStore(
+    (store) => store.stickyModelSelectionByProvider,
+  );
   const showUsed = useClientSettings((s) => s.usageLimitsShowUsed);
   const now = Date.parse(useNowMinute() + ":00Z");
   const navigate = useNavigate();
@@ -148,42 +263,273 @@ function LimitsPanel({
     saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
     void navigate({ to: "/usage" });
   };
-  const activeKey = shell ? shell.environmentId + ":" + shell.providerInstanceId : null;
-  // Prefer the selected environment's instance metadata when several hosts share a login.
+
+  // Resolve the active composer provider and model on the active environment.
+  const activePresentation = activeEnvironmentId ? (all.get(activeEnvironmentId) ?? null) : null;
+  const activeConfig = activePresentation?.serverConfig ?? null;
+  const activeSettings = activeEnvironmentSettings ?? DEFAULT_SERVER_SETTINGS;
+  const activeProjectId = shell?.projectId ?? draftProjectId ?? null;
+  const activeEntries = activeConfig
+    ? providerInstanceEntriesFor(activeConfig.providers, activeSettings, activeProjectId)
+    : [];
+  const projectDefault = activeConfig
+    ? resolveProjectDefaultProviderModelSelection(
+        activeConfig.providers,
+        activeSettings,
+        activeProjectId,
+      )
+    : null;
+  const started = threadHasStarted(shell);
+  const composerApplies = draftModelSelectionApplies(composerDraft, started);
+  const selectedByDraft = composerApplies
+    ? (composerDraft?.activeProvider ?? (!started ? stickyActiveProvider : null))
+    : null;
+  const activeProviderEntry = activeConfig
+    ? resolveActiveProviderEntry({
+        entries: activeEntries,
+        providers: activeConfig.providers,
+        candidateInstanceIds: [
+          selectedByDraft,
+          shell?.runtime?.providerInstanceId,
+          shell?.modelSelection.instanceId,
+          shell?.providerInstanceId,
+          projectDefault?.instanceId,
+        ],
+        started,
+        runtimeProviderName: shell?.runtime?.providerName ?? null,
+        threadProviderId: shell?.modelSelection.instanceId ?? projectDefault?.instanceId ?? null,
+        selectedProviderId: selectedByDraft,
+        lockedInstanceId: shell?.runtime?.providerInstanceId ?? shell?.modelSelection.instanceId,
+      })
+    : null;
+  const activeProvider = activeProviderEntry?.snapshot ?? null;
+  const activeInstanceId = activeProviderEntry?.instanceId ?? null;
+  const activeModelRaw =
+    (composerApplies && activeInstanceId
+      ? composerDraft?.modelSelectionByProvider?.[activeInstanceId]?.model
+      : undefined) ??
+    (!started && activeInstanceId ? stickyModelByProvider[activeInstanceId]?.model : undefined) ??
+    (shell?.modelSelection.instanceId === activeInstanceId
+      ? shell.modelSelection.model
+      : undefined) ??
+    (projectDefault?.instanceId === activeInstanceId ? projectDefault.model : undefined) ??
+    null;
+  const activeModel = activeModelRaw
+    ? (activeProviderEntry?.models.find(
+        (model) => model.slug === activeModelRaw || model.aliases?.includes(activeModelRaw),
+      )?.slug ?? activeModelRaw)
+    : null;
+
+  // Prefer the active environment's instance metadata when several hosts share a login.
   const ordered = new Map(
     [...presentations].sort(
-      ([a], [b]) => Number(b === current?.environmentId) - Number(a === current?.environmentId),
+      ([a], [b]) => Number(b === activeEnvironmentId) - Number(a === activeEnvironmentId),
     ),
   );
+  const activeHubs =
+    activeProvider && activeConfig?.usageLimitSources
+      ? instanceHubs(activeProvider, activeConfig.usageLimitSources)
+      : [];
+  const activeHubRoutes =
+    activeProvider && activeHubs.length > 0
+      ? hubRoutes(activeHubs, activeProvider.driver, activeModel)
+      : null;
+  const activeHubMatchedAccounts =
+    activeEnvironmentId && activeHubRoutes
+      ? activeHubs.flatMap((source) =>
+          source.accounts.filter(activeHubRoutes).map((hubAccount) => ({
+            prefix: `${activeEnvironmentId}:${source.id}:${hubAccount.id}`,
+            email: hubAccount.email?.trim().toLowerCase() ?? null,
+          })),
+        )
+      : [];
+  const activeEmail = activeProvider?.auth.email?.trim().toLowerCase() ?? null;
+  const activeFingerprint = activeProvider?.usageLimits?.credentialFingerprint ?? null;
+  const isCurrentAccount = (account: LimitAccount) => {
+    if (!activeEnvironmentId || !activeProvider) return false;
+    if (account.key === `${activeEnvironmentId}:${activeProvider.instanceId}`) return true;
+    if (
+      account.driver === activeProvider.driver &&
+      account.environments.some((env) => env.environmentId === activeEnvironmentId)
+    ) {
+      if (activeEmail && account.email?.trim().toLowerCase() === activeEmail) return true;
+      if (
+        activeFingerprint &&
+        account.limits.credentialFingerprint &&
+        account.limits.credentialFingerprint === activeFingerprint
+      ) {
+        return true;
+      }
+    }
+    if (activeHubMatchedAccounts.length > 0) {
+      const accountEmail = account.email?.trim().toLowerCase() ?? null;
+      return activeHubMatchedAccounts.some(
+        (match) =>
+          account.key === match.prefix ||
+          account.key.startsWith(match.prefix + ":") ||
+          (match.email !== null && accountEmail === match.email),
+      );
+    }
+    return false;
+  };
+
   const rank = byAgentOrder(prefs.usageOrder);
   const accounts = collectLimitAccounts(ordered);
+  const currentAccountFlags = accounts.map(isCurrentAccount);
   const byDriver = new Map<string, number[]>();
   const indices = accounts.map((a, i) => {
     const group = byDriver.get(a.driver) ?? [];
     byDriver.set(a.driver, group);
     return group.push(i);
   });
-  const missing = [...ordered].flatMap(([id, p]) =>
-    providersWithLimits(p.serverConfig?.providers ?? []).flatMap((provider) => {
+  const missing: Array<{
+    key: string;
+    driver: LimitAccount["driver"];
+    label: string;
+    notice: string;
+    access: boolean;
+    isCurrent: boolean;
+    accentColor?: string | undefined;
+    acpRegistryAgentId?: string | undefined;
+    acpRegistryIconUrl?: string | undefined;
+  }> = [];
+  const missingKeys = new Set<string>();
+  for (const [id, p] of ordered) {
+    for (const provider of providersWithLimits(p.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
-      if (!limits) return [];
+      if (!limits) continue;
       const notice = limitsNotice(limits, m);
-      return notice && (limits.needsUsageAccess || limits.unavailable?.reason === "probeFailed")
-        ? [
-            {
-              key: id + ":" + provider.instanceId,
-              driver: provider.driver,
-              label:
-                provider.displayName ||
-                providerClients.get(provider.driver)?.label ||
-                provider.driver,
-              notice,
-              access: limits.needsUsageAccess,
-            },
-          ]
-        : [];
-    }),
-  );
+      if (!notice || !(limits.needsUsageAccess || limits.unavailable?.reason === "probeFailed")) {
+        continue;
+      }
+      const key = id + ":" + provider.instanceId;
+      missingKeys.add(key);
+      missing.push({
+        key,
+        driver: provider.driver,
+        label:
+          provider.displayName || providerClients.get(provider.driver)?.label || provider.driver,
+        notice,
+        access: Boolean(limits.needsUsageAccess),
+        isCurrent: Boolean(
+          activeEnvironmentId &&
+          activeProvider &&
+          id === activeEnvironmentId &&
+          provider.instanceId === activeProvider.instanceId,
+        ),
+        accentColor: provider.accentColor,
+        acpRegistryIconUrl: provider.driver === "acpRegistry" ? provider.iconUrl : undefined,
+      });
+    }
+  }
+
+  // Collect HTTP quota sources while preserving per-environment scoping.
+  const httpQuotaEnvs = new Map<string, Set<EnvironmentId>>();
+  for (const [envId, presentation] of ordered) {
+    for (const source of collectHttpQuotaSources(new Map([[envId, presentation]]))) {
+      for (const qa of source.quotaAccounts ?? []) {
+        const qaKey = `${source.key}:${qa.id}`;
+        const envs = httpQuotaEnvs.get(qaKey) ?? new Set<EnvironmentId>();
+        envs.add(envId);
+        httpQuotaEnvs.set(qaKey, envs);
+      }
+    }
+  }
+  const httpQuotaEntries: Array<{
+    chip: LimitChip;
+    sourceLabel: string;
+    displayLabel: string;
+  }> = [];
+  for (const source of collectHttpQuotaSources(ordered)) {
+    for (const qa of source.quotaAccounts ?? []) {
+      const qaKey = `${source.key}:${qa.id}`;
+      const envIds = httpQuotaEnvs.get(qaKey) ?? new Set<EnvironmentId>();
+      const ownerMatch = [...envIds]
+        .sort((a, b) => Number(b === activeEnvironmentId) - Number(a === activeEnvironmentId))
+        .map((envId) => ({
+          envId,
+          provider: qa.providerInstanceId
+            ? (ordered
+                .get(envId)
+                ?.serverConfig?.providers.find((p) => p.instanceId === qa.providerInstanceId) ??
+              null)
+            : null,
+        }))
+        .find((entry) => entry.provider !== null);
+      const isCurrent = Boolean(
+        activeEnvironmentId &&
+        activeProvider &&
+        qa.providerInstanceId === activeProvider.instanceId &&
+        envIds.has(activeEnvironmentId),
+      );
+      const driver =
+        ownerMatch?.provider?.driver ??
+        (isCurrent && activeProvider ? activeProvider.driver : null);
+      if (!driver) continue;
+      httpQuotaEntries.push({
+        sourceLabel: source.label,
+        displayLabel: qa.label,
+        chip: {
+          key: `http:${qaKey}`,
+          driver,
+          name: qa.label,
+          isCurrent,
+          activeModel: isCurrent ? activeModel : null,
+          accentColor:
+            ownerMatch?.provider?.accentColor ??
+            (isCurrent ? activeProvider?.accentColor : undefined),
+          acpRegistryAgentId: isCurrent ? activeProviderEntry?.acpRegistryAgentId : undefined,
+          acpRegistryIconUrl:
+            ownerMatch?.provider?.driver === "acpRegistry"
+              ? ownerMatch.provider.iconUrl
+              : isCurrent
+                ? activeProviderEntry?.acpRegistryIconUrl
+                : undefined,
+          readings: qa.windows.map((w) => ({
+            id: w.id,
+            kind: w.kind,
+            resetsAt: w.resetsAt,
+            label: w.label,
+            used: w.usedPercent,
+            count: 1,
+          })),
+        },
+      });
+    }
+  }
+
+  const hasCurrentMatch =
+    currentAccountFlags.some(Boolean) ||
+    httpQuotaEntries.some((entry) => entry.chip.isCurrent) ||
+    missing.some((entry) => entry.isCurrent);
+  if (
+    !hasCurrentMatch &&
+    activeEnvironmentId &&
+    activeProvider &&
+    ordered.has(activeEnvironmentId)
+  ) {
+    const key = activeEnvironmentId + ":" + activeProvider.instanceId;
+    if (!missingKeys.has(key)) {
+      missingKeys.add(key);
+      missing.push({
+        key,
+        driver: activeProvider.driver,
+        label:
+          activeProvider.displayName ||
+          providerClients.get(activeProvider.driver)?.label ||
+          activeProvider.driver,
+        notice:
+          (activeProvider.usageLimits && limitsNotice(activeProvider.usageLimits, m)) ??
+          copy.unavailable,
+        access: Boolean(activeProvider.usageLimits?.needsUsageAccess),
+        isCurrent: true,
+        accentColor: activeProvider.accentColor,
+        acpRegistryAgentId: activeProviderEntry?.acpRegistryAgentId,
+        acpRegistryIconUrl: activeProviderEntry?.acpRegistryIconUrl,
+      });
+    }
+  }
+
   const summary = showUsed ? copy.used : copy.left;
   const refreshLabel = copy.refresh;
   const detailsLabel = copy.details;
@@ -229,7 +575,7 @@ function LimitsPanel({
     const name =
       provider + ((byDriver.get(account.driver)?.length ?? 0) > 1 ? " #" + indices[i] : "");
     const source = account.sourceLabel || account.environments.map((e) => e.label).join(", ");
-    const currentAccount = activeKey === account.key;
+    const currentAccount = currentAccountFlags[i] === true;
     const storageKey = usageChipStorageKey({ key: account.key, driver: account.driver });
     const hidden = isUsageChipHidden(storageKey, prefs);
     const hint = [
@@ -280,6 +626,13 @@ function LimitsPanel({
             <ProviderInstanceIcon
               driverKind={account.driver}
               displayName={provider}
+              accentColor={account.accentColor}
+              acpRegistryAgentId={
+                currentAccount ? activeProviderEntry?.acpRegistryAgentId : undefined
+              }
+              acpRegistryIconUrl={
+                currentAccount ? activeProviderEntry?.acpRegistryIconUrl : undefined
+              }
               className="size-3.5"
               iconClassName="size-3.5"
             />
@@ -304,19 +657,32 @@ function LimitsPanel({
   };
 
   const pools = average ? collectLimitPools(accounts, now) : [];
-  const grouped = new Map(
+  const grouped = new Map<string, LimitChip>(
     pools
       .filter((pool) => pool.accounts.length > 1)
-      .map((pool) => [
-        pool.driver,
-        {
-          key: pool.driver,
-          averaged: true,
-          driver: pool.driver,
-          name: providerClients.get(pool.driver)?.label ?? String(pool.driver),
-          readings: averageReadings(pool, now),
-        },
-      ]),
+      .map((pool) => {
+        const members = byDriver.get(pool.driver) ?? [];
+        const isCurrentGroup = members.some((j) => currentAccountFlags[j]);
+        return [
+          pool.driver,
+          {
+            key: pool.driver,
+            averaged: true,
+            driver: pool.driver,
+            name: providerClients.get(pool.driver)?.label ?? String(pool.driver),
+            isCurrent: isCurrentGroup,
+            activeModel: isCurrentGroup ? activeModel : null,
+            accentColor: isCurrentGroup ? activeProvider?.accentColor : undefined,
+            acpRegistryAgentId: isCurrentGroup
+              ? activeProviderEntry?.acpRegistryAgentId
+              : undefined,
+            acpRegistryIconUrl: isCurrentGroup
+              ? activeProviderEntry?.acpRegistryIconUrl
+              : undefined,
+            readings: averageReadings(pool, now),
+          },
+        ];
+      }),
   );
   const chips: LimitChip[] = [];
   const rows: ReactNode[] = [];
@@ -347,10 +713,16 @@ function LimitsPanel({
     const driver = account.driver;
     const provider = providerClients.get(driver)?.label ?? String(driver);
     const name = provider + ((byDriver.get(driver)?.length ?? 0) > 1 ? " #" + indices[i] : "");
+    const currentAccount = currentAccountFlags[i] === true;
     chips.push({
       key: account.key,
       driver,
       name,
+      isCurrent: currentAccount,
+      activeModel: currentAccount ? activeModel : null,
+      accentColor: account.accentColor,
+      acpRegistryAgentId: currentAccount ? activeProviderEntry?.acpRegistryAgentId : undefined,
+      acpRegistryIconUrl: currentAccount ? activeProviderEntry?.acpRegistryIconUrl : undefined,
       readings: account.limits.windows.map((w) => ({
         id: w.id,
         kind: w.kind,
@@ -359,12 +731,104 @@ function LimitsPanel({
         label: w.label,
         used: w.usedPercent,
         count: 1,
+        modelIds: w.modelIds,
+        providerIds: w.providerIds,
       })),
     });
     rows.push(accountRow(account, i));
   });
+  for (const entry of httpQuotaEntries) {
+    const { chip, sourceLabel, displayLabel } = entry;
+    const storageKey = usageChipStorageKey(chip);
+    const hidden = isUsageChipHidden(storageKey, prefs);
+    chips.push(chip);
+    rows.push(
+      <div
+        key={chip.key}
+        className={cn(
+          "group/account block w-full rounded-md px-2 py-1.5 text-start",
+          hidden && "opacity-55",
+        )}
+      >
+        <div className="mb-0.5 flex items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={showDetails}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-start hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset"
+          >
+            <ProviderInstanceIcon
+              driverKind={chip.driver}
+              displayName={displayLabel}
+              accentColor={chip.accentColor}
+              acpRegistryAgentId={chip.acpRegistryAgentId}
+              acpRegistryIconUrl={chip.acpRegistryIconUrl}
+              className="size-3.5"
+              iconClassName="size-3.5"
+            />
+            <span className="shrink-0 font-medium">{displayLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+              {sourceLabel}
+            </span>
+          </button>
+          {chip.isCurrent && (
+            <span className="rounded bg-sidebar-foreground/10 px-1 text-3xs">{copy.current}</span>
+          )}
+          <ChipVisibilityToggle
+            hidden={hidden}
+            label={hidden ? copy.hiddenInBar : copy.hideInBar}
+            title={hidden ? copy.showInBarHint : copy.hideInBarHint}
+            onToggle={() => toggleHide(storageKey)}
+          />
+        </div>
+        {chip.readings.map((w) => {
+          const n = usageLimitDisplayPercent(
+            Math.round(100 - Math.max(0, Math.min(100, w.used))),
+            showUsed,
+          );
+          const reset = w.resetsAt
+            ? formatResetsIn(
+                {
+                  id: w.id,
+                  kind: w.kind,
+                  label: w.label,
+                  usedPercent: w.used,
+                  resetsAt: w.resetsAt,
+                  windowDurationMins: w.duration,
+                },
+                now,
+                m,
+                "refill",
+              )
+            : null;
+          const pinned = getPinnedUsageWindowId(storageKey, prefs) === w.id;
+          return (
+            <LimitMeter
+              key={w.id}
+              label={w.label}
+              value={n}
+              used={w.used}
+              alerts={prefs.quotaAlerts}
+              note={reset}
+              pinned={pinned}
+              selectTitle={pinned ? copy.unpinWindowHint : copy.pinWindowHint}
+              onSelect={() => togglePin(storageKey, w.id)}
+            />
+          );
+        })}
+      </div>,
+    );
+  }
   for (const a of missing) {
-    chips.push({ key: a.key, driver: a.driver, name: a.label, readings: [] });
+    chips.push({
+      key: a.key,
+      driver: a.driver,
+      name: a.label,
+      isCurrent: a.isCurrent,
+      accentColor: a.accentColor,
+      acpRegistryAgentId: a.acpRegistryAgentId,
+      acpRegistryIconUrl: a.acpRegistryIconUrl,
+      readings: [],
+    });
     rows.push(
       <SharedTooltipTrigger
         key={a.key}
@@ -374,12 +838,26 @@ function LimitsPanel({
           <button
             type="button"
             onClick={showDetails}
-            className="flex w-full items-center justify-between gap-1 rounded-md px-2 py-1.5 text-2xs hover:bg-accent"
+            className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-2xs hover:bg-accent"
           />
         }
       >
-        <span className="truncate">{a.label}</span>
-        <span className="shrink-0 text-muted-foreground">
+        <ProviderInstanceIcon
+          driverKind={a.driver}
+          displayName={a.label}
+          accentColor={a.accentColor}
+          acpRegistryAgentId={a.acpRegistryAgentId}
+          acpRegistryIconUrl={a.acpRegistryIconUrl}
+          className="size-3.5"
+          iconClassName="size-3.5"
+        />
+        <span className="truncate font-medium">{a.label}</span>
+        {a.isCurrent && (
+          <span className="shrink-0 rounded bg-sidebar-foreground/10 px-1 text-3xs">
+            {copy.current}
+          </span>
+        )}
+        <span className="ms-auto shrink-0 text-muted-foreground">
           {a.access ? copy.access : copy.unavailable}
         </span>
       </SharedTooltipTrigger>,
@@ -387,11 +865,15 @@ function LimitsPanel({
   }
   const entries = chips
     .map((chip, i) => ({ chip, row: rows[i] }))
-    .sort((a, b) => rank(a.chip.driver, b.chip.driver));
+    .sort(
+      (a, b) =>
+        Number(b.chip.isCurrent === true) - Number(a.chip.isCurrent === true) ||
+        rank(a.chip.driver, b.chip.driver),
+    );
   const list = (
     <>
       {entries.map((entry) => entry.row)}
-      {!accounts.length && !missing.length && (
+      {!accounts.length && !httpQuotaEntries.length && !missing.length && (
         <Button size="xs" variant="ghost" className="w-full justify-start" onClick={showDetails}>
           {copy.noData}
         </Button>
@@ -422,9 +904,6 @@ function LimitsPanel({
       showUsed={showUsed}
       opened={popup}
       setOpened={setPopup}
-      busy={busy}
-      disabled={!connected.length}
-      refresh={() => void refreshAll()}
     >
       <div className="mb-1 flex items-center justify-between gap-1 border-b border-border pb-1 ps-2 text-xs font-medium">
         <span className="shrink-0">{summary}</span>
@@ -444,18 +923,16 @@ function LimitsPanel({
             {copy.resetBarSelection}
           </Button>
         )}
-        {inline && (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="ms-auto"
-            aria-label={refreshLabel}
-            disabled={busy || !connected.length}
-            onClick={() => void refreshAll()}
-          >
-            <RefreshCw className={cn("size-3", busy && "animate-spin")} />
-          </Button>
-        )}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="ms-auto"
+          aria-label={refreshLabel}
+          disabled={busy || !connected.length}
+          onClick={() => void refreshAll()}
+        >
+          <RefreshCw className={cn("size-3", busy && "animate-spin")} />
+        </Button>
         {detailsLink}
       </div>
       <div
@@ -656,6 +1133,9 @@ function AverageLimits({
           <ProviderInstanceIcon
             driverKind={group.driver}
             displayName={name}
+            accentColor={group.accentColor}
+            acpRegistryAgentId={group.acpRegistryAgentId}
+            acpRegistryIconUrl={group.acpRegistryIconUrl}
             className="size-3.5"
             iconClassName="size-3.5"
           />
