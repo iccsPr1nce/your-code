@@ -37,6 +37,8 @@
   "barLeft": "Left",
   "barDetails": "Account limits and reset times",
   "barEmpty": "View limits",
+  "activeAgentFirst": "Prioritize the active agent’s quota",
+  "activeAgentFirstHint": "Move the active agent to the front without changing the saved order of other agents. Turn off to restore the original order.",
   "quotaAlerts": "Highlight high quota usage",
   "quotaAlertsHint": "Highlight percentages in yellow at 80% used and red at 90% used, even when showing remaining quota.",
   "averageLimits": "Show average limits by provider",

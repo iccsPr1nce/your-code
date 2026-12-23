@@ -6,7 +6,7 @@ import { useLocale } from "gt-react";
 import { createContext } from "react";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 
-export const UI_VERSION = "v0.3.10";
+export const UI_VERSION = "v0.3.11";
 export const USAGE_LAYOUTS = ["auto", "minimal", "horizontal", "windows", "monitor"] as const;
 const on = Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true)));
 const stringList = Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([])));
@@ -40,6 +40,7 @@ const Preferences = Schema.Struct({
   ),
   limits: Schema.Boolean,
   limitsBar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  activeAgentFirst: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   quotaAlerts: on,
   averageLimits: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   context: Schema.Boolean,
@@ -72,6 +73,7 @@ export const defaults: typeof Preferences.Type = {
   usageLayout: "auto",
   limits: true,
   limitsBar: true,
+  activeAgentFirst: false,
   quotaAlerts: true,
   averageLimits: false,
   context: true,

@@ -40,7 +40,10 @@ function sleep(ms: number): Promise<void> {
 
 function randomToken(length = 10): string {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.getRandomValues === "function"
+  ) {
     const bytes = new Uint8Array(length);
     globalThis.crypto.getRandomValues(bytes);
     let out = "";
@@ -145,17 +148,18 @@ function resolveLiveProject(target: ProjectIconTarget) {
   const targetRoot = normalizeWorkspaceRoot(target.workspaceRoot);
 
   if (targetEnvId && targetProjectId) {
-    const byId = projects.find(
-      (p) => p.environmentId === targetEnvId && p.id === targetProjectId,
-    );
+    const byId = projects.find((p) => p.environmentId === targetEnvId && p.id === targetProjectId);
     if (byId) return byId;
   }
   if (targetEnvId && targetRoot) {
     const byRoot = projects.find(
-      (p) => p.environmentId === targetEnvId && normalizeWorkspaceRoot(p.workspaceRoot) === targetRoot,
+      (p) =>
+        p.environmentId === targetEnvId && normalizeWorkspaceRoot(p.workspaceRoot) === targetRoot,
     );
     if (byRoot) return byRoot;
   }
+  // Never fall back to a different machine when the original host is unavailable.
+  if (targetEnvId) return null;
   if (targetProjectId) {
     const byAnyId = projects.find((p) => p.id === targetProjectId);
     if (byAnyId) return byAnyId;

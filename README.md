@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.3.10/Your-Code-v0.3.10.zip"><b>下载 v0.3.10 前端 ZIP</b></a> |
+  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip"><b>下载 v0.3.11 前端 ZIP</b></a> |
   <a href="https://github.com/iccsPr1nce/your-code/releases">版本记录</a> |
   <a href="WORKSPACE-UI.md">使用指南</a> |
   <a href="#从源码构建">从源码构建</a> |
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.3.10"><img src="https://img.shields.io/badge/Release-v0.3.10-0d9488" alt="Release v0.3.10" /></a>
+  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.3.11"><img src="https://img.shields.io/badge/Release-v0.3.11-0d9488" alt="Release v0.3.11" /></a>
   <a href="https://github.com/pingdotgg/t3code/tree/v0.1.16"><img src="https://img.shields.io/badge/T3%20Code-v0.1.16-334155" alt="Based on T3 Code v0.1.16" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb" alt="MIT License" /></a>
 </p>
@@ -74,6 +74,8 @@
 
 **额度监控与底栏布局。** 点击账户明细里的额度窗口可固定到底栏，再点一次恢复自动选择。也可单独隐藏某个账户。侧栏和底部工具行展示各账户的剩余额度和重置倒计时，点开可筛选只统计哪几台机器、手动刷新或调整 Agent 显示顺序，也支持按服务商查看各账户的等权平均值。额度栏默认与工具图标同行，也可移到工具图标上方或下方；单独成行时拖动上边缘调整高度，双击恢复自动高度。
 
+**当前 Agent 与手机图标。** 额度栏可优先显示当前 Agent，自动匹配模型的额度窗口。AI 项目图标可手动同步到手机，也可在生成后自动同步。当前 Agent 优先与自动同步均默认关闭。
+
 **历史用量。** 费用和 Token 支持今年、全部历史及自定义日期。趋势和时间明细每次展示三个月，可切换按日或按月，翻页时保留完整范围的总量。前端强化中可按环境设置用量保留期限。
 
 **输入框增强。** 右下角用量环实时反映当前上下文占比，悬停时展示已用/上限 token、输入、缓存、输出与自动压缩阈值。环境、工作树、分支和权限控件直接嵌在输入框内，不再多占一行。
@@ -98,7 +100,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.3.10.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.10/Your-Code-v0.3.10.zip)**，完整解压到一个长期保留的目录。
+1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.3.11.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip)**，完整解压到一个长期保留的目录。
 2. 先保存还没发送的草稿，在支持自定义前端的 T3 Code 桌面版里打开 **View → Use Custom Frontend…**（Windows 按 `Alt` 显示菜单，macOS 用顶部菜单）。
 3. 选中直接包含 `index.html` 和 `assets` 的文件夹。自定义前端能访问客户端的数据和功能，确认来源可信后再点 **Trust and Use**。
 4. 打开 **设置 → 前端强化** 按需调整开关。所有偏好只存在本机，发行包不带任何个人配置。
@@ -108,7 +110,7 @@
 
 ## Quick start
 
-Download **[Your-Code-v0.3.10.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.10/Your-Code-v0.3.10.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.16`.
+Download **[Your-Code-v0.3.11.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.16`.
 
 ## 工作原理与自定义
 

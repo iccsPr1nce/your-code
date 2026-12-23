@@ -182,6 +182,7 @@ export function WorkspaceSettings() {
             </Select>
           }
         />
+        {toggle("activeAgentFirst", copy.activeAgentFirstHint, !prefs.limits && !prefs.limitsBar)}
         {toggle("quotaAlerts", copy.quotaAlertsHint, !prefs.limits && !prefs.limitsBar)}
         {toggle("averageLimits", copy.averageHint, !prefs.limits && !prefs.limitsBar)}
       </SettingsSection>

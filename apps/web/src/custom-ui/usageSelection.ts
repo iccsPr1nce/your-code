@@ -117,6 +117,7 @@ export function toggleHiddenUsageChip(
 export function applyUsageBarSelection<TChip extends UsageSelectionChip>(
   chips: readonly TChip[],
   prefs: UsageBarSelectionPrefs,
+  activeAgentFirst = false,
 ): TChip[] {
   const hidden = new Set(prefs.usageHiddenChips);
   const result: TChip[] = [];
@@ -126,7 +127,9 @@ export function applyUsageBarSelection<TChip extends UsageSelectionChip>(
     const pinnedWindowId = getPinnedUsageWindowId(storageKey, prefs);
     result.push(pinnedWindowId ? { ...chip, pinnedWindowId } : chip);
   }
-  return result.sort((a, b) => Number(b.isCurrent === true) - Number(a.isCurrent === true));
+  return activeAgentFirst
+    ? result.sort((a, b) => Number(b.isCurrent === true) - Number(a.isCurrent === true))
+    : result;
 }
 
 export function filterReadingsForActiveModel<TReading extends UsageSelectionReading>(

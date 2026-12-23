@@ -128,7 +128,9 @@ it("prioritizes current agent chips first while respecting hidden chips and rela
     readings: [{ id: "five_hour", kind: "session" as const, used: 30 }],
   };
 
-  expect(applyUsageBarSelection([chipA, chipB, chipC, chipD], empty).map((c) => c.key)).toEqual([
+  const original = [chipA, chipB, chipC, chipD];
+  expect(applyUsageBarSelection(original, empty)).toEqual(original);
+  expect(applyUsageBarSelection(original, empty, true).map((c) => c.key)).toEqual([
     chipB.key,
     chipD.key,
     chipA.key,
@@ -136,7 +138,7 @@ it("prioritizes current agent chips first while respecting hidden chips and rela
   ]);
 
   const hiddenB = toggleHiddenUsageChip(empty, usageChipStorageKey(chipB));
-  expect(applyUsageBarSelection([chipA, chipB, chipC, chipD], hiddenB).map((c) => c.key)).toEqual([
+  expect(applyUsageBarSelection(original, hiddenB, true).map((c) => c.key)).toEqual([
     chipD.key,
     chipA.key,
     chipC.key,

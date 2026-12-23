@@ -53,7 +53,7 @@ export const DEFAULT_CONFIG: IconGenConfig = Object.freeze({
   enabled: true,
   autoGenerateOnCreate: false,
   overwriteRepoFavicon: false,
-  syncToServer: true,
+  syncToServer: false,
   protocol: "codex-openai",
   codexInstanceId: "auto",
   baseUrl: PROTOCOL_PRESETS["codex-openai"].baseUrl,

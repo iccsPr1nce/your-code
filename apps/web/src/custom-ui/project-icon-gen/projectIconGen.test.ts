@@ -555,11 +555,13 @@ describe("project-icon-gen generator", () => {
 
 describe("project-icon-gen server sync helpers", () => {
   it("recognizes managed AI icon paths and rejects repository or traversal paths", () => {
-    expect(isManagedAiIconPath("/Users/dev/.t3/your-code-icons/yc-icon-abc123def456-01234567.png")).toBe(
-      true,
-    );
     expect(
-      isManagedAiIconPath("C:\\Users\\dev\\.t3\\your-code-icons\\yc-icon-abc123def456-01234567.webp"),
+      isManagedAiIconPath("/Users/dev/.t3/your-code-icons/yc-icon-abc123def456-01234567.png"),
+    ).toBe(true);
+    expect(
+      isManagedAiIconPath(
+        "C:\\Users\\dev\\.t3\\your-code-icons\\yc-icon-abc123def456-01234567.webp",
+      ),
     ).toBe(true);
     expect(isManagedAiIconPath("/home/dev/demo-project/src/favicon.ico")).toBe(false);
     expect(isManagedAiIconPath("/tmp/../your-code-icons/yc-icon-abc123def456-01234567.png")).toBe(
@@ -717,9 +719,9 @@ describe("project-icon-gen server sync helpers", () => {
     const snapAfter = getStoreSnapshot();
     expect(snapAfter).not.toBe(snapBefore);
     expect(lookupProjectIcon(project)?.syncedFaviconPath).toBe(managedPath);
-    expect(isProjectIconSynced(lookupProjectIcon(project), { ...project, faviconPath: managedPath })).toBe(
-      true,
-    );
+    expect(
+      isProjectIconSynced(lookupProjectIcon(project), { ...project, faviconPath: managedPath }),
+    ).toBe(true);
     expect(
       isProjectIconSynced(lookupProjectIcon(project), {
         ...project,
@@ -754,7 +756,8 @@ describe("project-icon-gen server sync orchestration", () => {
       title: "One",
     };
 
-    expect(DEFAULT_CONFIG.syncToServer).toBe(true);
+    expect(DEFAULT_CONFIG.syncToServer).toBe(false);
+    updateConfig({ syncToServer: true });
     const okRes = await generateProjectIcon(project, { source: "manual", silent: true });
     expect(okRes.ok).toBe(true);
     expect(okRes.syncedToServer).toBe(true);
@@ -781,7 +784,9 @@ describe("project-icon-gen server sync orchestration", () => {
     expect(warnRes.ok).toBe(true);
     expect(warnRes.syncedToServer).toBe(false);
     expect(warnRes.syncError).toBe("host offline");
-    expect(lookupProjectIcon({ ...project, id: "p-3", workspaceRoot: "/work/three" })).not.toBeNull();
+    expect(
+      lookupProjectIcon({ ...project, id: "p-3", workspaceRoot: "/work/three" }),
+    ).not.toBeNull();
   });
 
   it("batch-syncs only unsynced eligible projects and invokes clear callbacks on removal", async () => {
@@ -826,7 +831,11 @@ describe("project-icon-gen server sync orchestration", () => {
 
     const dataUrl = `data:image/png;base64,${TINY_PNG_B64}`;
     await saveProjectIcon(unsynced, { dataUrl, source: "manual" });
-    await saveProjectIcon(alreadySynced, { dataUrl, source: "manual", syncedFaviconPath: managedA });
+    await saveProjectIcon(alreadySynced, {
+      dataUrl,
+      source: "manual",
+      syncedFaviconPath: managedA,
+    });
     await saveProjectIcon(explicitIcon, { dataUrl, source: "manual" });
     await saveProjectIcon(repoFaviconAuto, { dataUrl, source: "auto" });
 

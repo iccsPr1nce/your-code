@@ -867,7 +867,8 @@ function LimitsPanel({
     .map((chip, i) => ({ chip, row: rows[i] }))
     .sort(
       (a, b) =>
-        Number(b.chip.isCurrent === true) - Number(a.chip.isCurrent === true) ||
+        (prefs.activeAgentFirst &&
+          Number(b.chip.isCurrent === true) - Number(a.chip.isCurrent === true)) ||
         rank(a.chip.driver, b.chip.driver),
     );
   const list = (
@@ -895,6 +896,7 @@ function LimitsPanel({
   const barChips = applyUsageBarSelection(
     entries.map((entry) => entry.chip),
     prefs,
+    prefs.activeAgentFirst,
   );
   const usageBar = bar ? (
     <UsageBar

@@ -272,7 +272,9 @@ async function syncTargetsToServer(
 
   for (const target of targets) {
     const canSync =
-      options.source === "manual" || options.overwriteRepoFavicon || !hasRepoFavicon(target.project);
+      options.source === "manual" ||
+      options.overwriteRepoFavicon ||
+      !hasRepoFavicon(target.project);
     if (!canSync) continue;
     attemptedCount += 1;
     try {
@@ -369,7 +371,7 @@ export async function generateProjectIcon(
         readonly errors: readonly string[];
       } = { syncedCount: 0, attemptedCount: 0, errors: [] };
 
-      if (config.syncToServer && serverIconSync) {
+      if (config.syncToServer && getConfig().syncToServer && serverIconSync) {
         syncSummary = await syncTargetsToServer(targets, result.dataUrl, {
           source,
           overwriteRepoFavicon: config.overwriteRepoFavicon,
