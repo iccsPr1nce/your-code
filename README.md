@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip"><b>下载 v0.3.11 前端 ZIP</b></a> |
+  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip"><b>下载 v0.4.0 前端 ZIP</b></a> |
   <a href="https://github.com/iccsPr1nce/your-code/releases">版本记录</a> |
   <a href="WORKSPACE-UI.md">使用指南</a> |
   <a href="#从源码构建">从源码构建</a> |
@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.3.11"><img src="https://img.shields.io/badge/Release-v0.3.11-0d9488" alt="Release v0.3.11" /></a>
-  <a href="https://github.com/pingdotgg/t3code/tree/v0.1.16"><img src="https://img.shields.io/badge/T3%20Code-v0.1.16-334155" alt="Based on T3 Code v0.1.16" /></a>
+  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/Release-v0.4.0-0d9488" alt="Release v0.4.0" /></a>
+  <a href="https://github.com/pingdotgg/t3code/tree/v0.1.17"><img src="https://img.shields.io/badge/T3%20Code-v0.1.17-334155" alt="Based on T3 Code v0.1.17" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb" alt="MIT License" /></a>
 </p>
 
-<h3 align="center">基于 T3 Code v0.1.16 的非官方自定义前端，按你的习惯重排工作台。</h3>
+<h3 align="center">基于 T3 Code v0.1.17 的非官方自定义前端，按你的习惯重排工作台。</h3>
 
 <p align="center">
   在不改动上游程序的前提下，给桌面端补上额度底栏与变色提醒、侧聊和子任务入口、主侧聊双向引用、输入框用量环与 AI 项目图标。设置即时生效，随时可以切回官方前端。
@@ -76,6 +76,8 @@
 
 **当前 Agent 与手机图标。** 额度栏可优先显示当前 Agent，自动匹配模型的额度窗口。AI 项目图标可手动同步到手机，也可在生成后自动同步。当前 Agent 优先与自动同步均默认关闭。
 
+**v0.4.0 适配 T3 Code v0.1.17。** 保留原有额度底栏、上下文环、侧聊引用和项目图标功能，接入官方新版输入框、分组、语音输入、隐私模式和额度账户逻辑。
+
 **历史用量。** 费用和 Token 支持今年、全部历史及自定义日期。趋势和时间明细每次展示三个月，可切换按日或按月，翻页时保留完整范围的总量。前端强化中可按环境设置用量保留期限。
 
 **输入框增强。** 右下角用量环实时反映当前上下文占比，悬停时展示已用/上限 token、输入、缓存、输出与自动压缩阈值。环境、工作树、分支和权限控件直接嵌在输入框内，不再多占一行。
@@ -100,7 +102,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.3.11.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip)**，完整解压到一个长期保留的目录。
+1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.4.0.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip)**，完整解压到一个长期保留的目录。
 2. 先保存还没发送的草稿，在支持自定义前端的 T3 Code 桌面版里打开 **View → Use Custom Frontend…**（Windows 按 `Alt` 显示菜单，macOS 用顶部菜单）。
 3. 选中直接包含 `index.html` 和 `assets` 的文件夹。自定义前端能访问客户端的数据和功能，确认来源可信后再点 **Trust and Use**。
 4. 打开 **设置 → 前端强化** 按需调整开关。所有偏好只存在本机，发行包不带任何个人配置。
@@ -110,7 +112,7 @@
 
 ## Quick start
 
-Download **[Your-Code-v0.3.11.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.3.11/Your-Code-v0.3.11.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.16`.
+Download **[Your-Code-v0.4.0.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.0/Your-Code-v0.4.0.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.17`.
 
 ## 工作原理与自定义
 
@@ -118,7 +120,7 @@ Download **[Your-Code-v0.3.11.zip](https://github.com/iccsPr1nce/your-code/relea
 
 ```mermaid
 flowchart LR
-    T3["T3 Code v0.1.16<br/>干净上游源码"] --> Apply["apply.py<br/>叠加补丁与资源"]
+    T3["T3 Code v0.1.17<br/>干净上游源码"] --> Apply["apply.py<br/>叠加补丁与资源"]
     Patch["integration.patch<br/>最小接入改动"] --> Apply
     Custom["apps/web/src/custom-ui<br/>增强组件与品牌图标"] --> Apply
     Apply --> Build["pnpm build<br/>apps/web/dist"]
@@ -139,7 +141,7 @@ flowchart LR
 | [`apps/web/src/custom-ui/`](apps/web/src/custom-ui) | 新增的增强组件、状态逻辑、样式与中英文词条（底栏样式见 [`usage-toolbar.css`](apps/web/src/custom-ui/usage-toolbar.css)） |
 | [`apps/web/public/`](apps/web/public) | 应用图标、favicon 与 `manifest.webmanifest` |
 | [`apps/web/src/components/`](apps/web/src/components) | 替换上游的品牌文字与图标组件 |
-| [`integration.patch`](integration.patch) | 接入 T3 Code `v0.1.16` 的最小补丁 |
+| [`integration.patch`](integration.patch) | 接入 T3 Code `v0.1.17` 的最小补丁 |
 | [`apply.py`](apply.py) | 把补丁和 `apps/` 叠加到干净上游检出的脚本 |
 | [`WORKSPACE-UI.md`](WORKSPACE-UI.md) | 各项开关与交互细则的使用指南 |
 | [`assets/readme/`](assets/readme) | README 展示图与双主题横幅 |
@@ -151,7 +153,7 @@ flowchart LR
 需要 Git、`Node.js 26.14.0`、`pnpm 12.26.0` 和 Python 3。在本仓库根目录执行以下命令，会新建一个干净的构建目录：
 
 ```sh
-git clone --depth 1 --branch v0.1.16 https://github.com/pingdotgg/t3code.git ../your-code-build
+git clone --depth 1 --branch v0.1.17 https://github.com/pingdotgg/t3code.git ../your-code-build
 python apply.py ../your-code-build
 cd ../your-code-build
 pnpm install --filter "@t3tools/web..." --filter "@t3tools/monorepo" --filter "./oxlint-plugin-t3code" --frozen-lockfile
@@ -177,4 +179,4 @@ pnpm run build
 
 ## 许可
 
-代码采用 [MIT](LICENSE) 许可。上游商标和品牌素材另受 [T3 Code 上游品牌政策](https://github.com/pingdotgg/t3code/blob/v0.1.16/TRADEMARK.md) 约束。`v0.0.1` 至 `v0.2.0` 标签记录的是早期开发补丁，首个公开发行包为 `v0.3.0`。
+代码采用 [MIT](LICENSE) 许可。上游商标和品牌素材另受 [T3 Code 上游品牌政策](https://github.com/pingdotgg/t3code/blob/v0.1.17/TRADEMARK.md) 约束。`v0.0.1` 至 `v0.2.0` 标签记录的是早期开发补丁，首个公开发行包为 `v0.3.0`。

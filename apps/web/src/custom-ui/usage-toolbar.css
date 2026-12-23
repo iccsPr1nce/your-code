@@ -36,3 +36,8 @@
   --quota-alert-bg: #c42b1c;
   color: #fff;
 }
+
+[data-quota-pace] {
+  color: var(--warning);
+  font-weight: 700;
+}

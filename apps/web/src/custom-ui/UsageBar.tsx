@@ -1,4 +1,4 @@
-import type { LimitAccount, LimitPool } from "@t3tools/shared/usageLimits";
+import { paceOf, type LimitAccount, type LimitPool } from "@t3tools/shared/usageLimits";
 import { ChevronUp, Gauge } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
@@ -19,6 +19,7 @@ export interface Reading {
   count: number;
   modelIds?: readonly string[] | undefined;
   providerIds?: readonly string[] | undefined;
+  pace?: "ahead" | "on" | "under" | null | undefined;
 }
 
 export interface LimitChip {
@@ -60,6 +61,7 @@ export function averageReadings(pool: LimitPool, now: number): Reading[] {
       label: w.label,
       used: sum / w.members.length,
       count: w.members.length,
+      pace: w.members[0]?.window ? paceOf(w.members[0].window, now) : null,
     };
   });
 }
@@ -180,15 +182,24 @@ export function UsageBar({
   const wanted = prefs.usageLayout;
   const advanced = wanted === "monitor" || wanted === "windows";
   const value = (chip: LimitChip, r: Reading | null, dense = false) =>
-    r
-      ? quotaPercent(
+    r ? (
+      <span className="inline-flex items-center gap-0.5">
+        {quotaPercent(
           r.used,
           dense
             ? Math.round(showUsed ? r.used : 100 - r.used)
             : displayReading(r.used, showUsed, chip.averaged === true),
           prefs.quotaAlerts,
-        )
-      : "--";
+        )}
+        {prefs.paceAlerts && r.pace === "ahead" ? (
+          <span data-quota-pace aria-label={copy.paceAlerts}>
+            ↗
+          </span>
+        ) : null}
+      </span>
+    ) : (
+      "--"
+    );
   const short = (r: Reading, dense: boolean) => {
     if (r.kind === "session") {
       if (r.duration && r.duration % 60 === 0) return r.duration / 60 + "h";

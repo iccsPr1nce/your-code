@@ -37,6 +37,8 @@
   "barLeft": "Left",
   "barDetails": "Account limits and reset times",
   "barEmpty": "View limits",
+  "paceAlerts": "Quota pace warnings",
+  "paceAlertsHint": "Show an arrow when the current usage pace is ahead of the window timeline.",
   "activeAgentFirst": "Prioritize the active agent’s quota",
   "activeAgentFirstHint": "Move the active agent to the front without changing the saved order of other agents. Turn off to restore the original order.",
   "quotaAlerts": "Highlight high quota usage",

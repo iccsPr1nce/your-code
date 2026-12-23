@@ -1,4 +1,4 @@
-import { UsageEnvironmentMenu } from "./UsageSourceSettings";
+﻿import { UsageEnvironmentMenu } from "./UsageSourceSettings";
 import {
   applyUsageBarSelection,
   byAgentOrder,
@@ -30,6 +30,7 @@ import {
   hubRoutes,
   instanceHubs,
   type LimitAccount,
+  paceOf,
   providersWithLimits,
   remainingPercent,
   usageLimitDisplayPercent,
@@ -731,6 +732,7 @@ function LimitsPanel({
         label: w.label,
         used: w.usedPercent,
         count: 1,
+        pace: paceOf(w, now),
         modelIds: w.modelIds,
         providerIds: w.providerIds,
       })),
@@ -915,8 +917,8 @@ function LimitsPanel({
             size="xs"
             variant="ghost"
             type="button"
-            className="h-6 px-1.5 text-2xs text-muted-foreground hover:text-foreground"
-            title={copy.resetBarSelectionHint}
+            
+            aria-label={copy.resetBarSelectionHint}
             onClick={(event) => {
               event.stopPropagation();
               resetBarSelection();
@@ -1004,7 +1006,7 @@ function ChipVisibilityToggle({
     <button
       type="button"
       aria-pressed={hidden}
-      title={title}
+      aria-label={title}
       onClick={(event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -1086,7 +1088,7 @@ function LimitMeter({
       type="button"
       aria-pressed={pinned}
       data-usage-window-pinned={pinned ? "" : undefined}
-      title={selectTitle}
+      aria-label={selectTitle}
       onClick={(event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -1176,3 +1178,4 @@ function AverageLimits({
     </details>
   );
 }
+

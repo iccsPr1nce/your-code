@@ -37,6 +37,8 @@
   "barLeft": "剩余",
   "barDetails": "账户额度和重置时间",
   "barEmpty": "查看额度",
+  "paceAlerts": "额度消耗速度提醒",
+  "paceAlertsHint": "当前消耗速度快于时间窗口进度时显示箭头。",
   "activeAgentFirst": "当前 Agent 额度优先",
   "activeAgentFirstHint": "将当前会话的 Agent 额度临时移到最前，其余沿用自定义顺序。关闭后恢复原排序。",
   "quotaAlerts": "额度用量变色提醒",

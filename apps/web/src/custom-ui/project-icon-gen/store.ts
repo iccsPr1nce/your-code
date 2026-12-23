@@ -293,7 +293,8 @@ async function hydrateFromDb(): Promise<void> {
           protocol: rec.protocol ?? "",
           model: rec.model ?? "",
           createdAt: typeof rec.createdAt === "number" ? rec.createdAt : 0,
-          syncedFaviconPath: typeof rec.syncedFaviconPath === "string" ? rec.syncedFaviconPath : null,
+          syncedFaviconPath:
+            typeof rec.syncedFaviconPath === "string" ? rec.syncedFaviconPath : null,
         });
         changed = true;
       }

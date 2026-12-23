@@ -25,10 +25,7 @@ import {
   registerToastHandler,
 } from "./generator";
 import { getIconGenCopy } from "./i18n";
-import {
-  clearSyncedProjectIconFromServer,
-  syncProjectIconToServer,
-} from "./serverSyncBridge";
+import { clearSyncedProjectIconFromServer, syncProjectIconToServer } from "./serverSyncBridge";
 import {
   notifyCodexStatusChanged,
   setEnhancementsEnabled,

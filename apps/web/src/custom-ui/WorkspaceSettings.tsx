@@ -127,6 +127,7 @@ export function WorkspaceSettings() {
         <UsageSourceSettings />
         {toggle("limits")}
         {toggle("limitsBar", copy.barHint)}
+        {toggle("paceAlerts", copy.paceAlertsHint, !prefs.limits && !prefs.limitsBar)}
         <SettingsRow
           title={copy.barPosition}
           description={copy.positionHint}
