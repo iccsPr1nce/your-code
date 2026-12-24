@@ -97,7 +97,7 @@
   "notifications": "按通知排序",
   "autoHideCompletions": "Windows 会话完成通知自动收起",
   "autoHideCompletionsHint": "横幅按系统设置的时长显示。收起后，从通知中心点击可能无法跳回会话。关闭后，完成通知会保留到手动处理。",
-  "notificationsHint": "待查看和待处理的会话排在最前。主对话或侧聊工作时，主对话按最近活动时间排在其后。已读卡片在切换会话后归位。",
+  "notificationsHint": "主对话和侧聊完成待查看时，主对话优先显示。只打开主对话不会清除侧聊未读。全部查看后切换会话，卡片归位。",
   "notificationOrder": "会话排序模式",
   "recentScratch": "「无项目」会话按最后消息排序",
   "recentScratchHint": "分组显示时，最近发过消息或收到回复的无项目会话排在前面。置顶和其他项目的顺序不变。",

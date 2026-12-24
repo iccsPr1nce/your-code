@@ -36,17 +36,46 @@ function hasRunningWork(thread: EnvironmentThreadShell) {
   );
 }
 
-// Sidebar partitions omit side chats. Capture their activity before partitioning,
-// keeping each parent in its own environment and leaving its read state alone.
-function workingSideChats(shells: readonly EnvironmentThreadShell[]) {
-  const latest = new Map<string, number>();
+type Completion = { parent: string; source: string; runId: string; at: number };
+
+function completionFor(thread: EnvironmentThreadShell, parent: string, held: Completion | null) {
+  const source = key(thread);
+  const runId = thread.latestRun!.runId;
+  if (held?.parent === parent && held.source === source && held.runId === runId) return held;
+  return { parent, source, runId, at: activityTime(thread) };
+}
+
+// Only parents have sidebar rows. Resolve each child's own visit watermark before
+// partitioning so reading the parent cannot acknowledge a side chat.
+function sideChatActivity(
+  shells: readonly EnvironmentThreadShell[],
+  visits: Visits,
+  showUnread: boolean,
+  held: Completion | null,
+) {
+  const running = new Map<string, number>();
+  const unread = new Map<string, Completion>();
+  let retained: Completion | null = null;
   for (const chat of shells) {
     const { sideChat, parentThreadId } = chat.lineage;
-    if (!sideChat || !parentThreadId || chat.archivedAt || !hasRunningWork(chat)) continue;
+    if (!sideChat || !parentThreadId || chat.archivedAt) continue;
     const parent = scopedThreadKey(scopeThreadRef(chat.environmentId, parentThreadId));
-    latest.set(parent, Math.max(latest.get(parent) ?? 0, activityTime(chat)));
+    if (hasRunningWork(chat)) {
+      running.set(parent, Math.max(running.get(parent) ?? 0, activityTime(chat)));
+    }
+    if (
+      !showUnread ||
+      chat.latestRun?.status !== "completed" ||
+      threadRuntimeIsActive(chat.runtime)
+    )
+      continue;
+    if (held?.parent === parent && held.runId === chat.latestRun.runId && held.source === key(chat))
+      retained = held;
+    if (!unreadResult(chat, visits)) continue;
+    const result = completionFor(chat, parent, held);
+    if (result.at > (unread.get(parent)?.at ?? -1)) unread.set(parent, result);
   }
-  return latest;
+  return { running, unread, retained };
 }
 
 // Resolve activity once per row. Reading a thread does not change its activity.
@@ -119,48 +148,54 @@ export function usePriorityThreads(
   enabled: boolean,
   shownKey: string | null,
   shells: readonly EnvironmentThreadShell[],
+  showUnreadSide: boolean,
 ) {
   const visits = useUiStateStore((s) => s.threadLastVisitedAtById);
-  const sideActivity = enabled ? workingSideChats(shells) : undefined;
-  // Hold only a completion that was unread while shown. Opening old history
-  // must not promote it, and a new run must use its own status.
-  const [held, setHeld] = useState<{ key: string; runId: string } | null>(null);
-  let nextHeld: typeof held = null;
+  const [held, setHeld] = useState<Completion | null>(null);
+  const current = enabled && held?.parent === shownKey ? held : null;
+  const side = enabled ? sideChatActivity(shells, visits, showUnreadSide, current) : undefined;
+  let nextHeld: Completion | null = null;
   let unread = 0;
   const pending: EnvironmentThreadShell[] = [];
+  const pendingTimes = new Map<string, number>();
   const running: EnvironmentThreadShell[] = [];
   for (const t of [...pinned, ...active, ...working]) {
+    const parent = key(t);
+    const child = side?.unread.get(parent);
     const unreadCompletion = unreadResult(t, visits);
     const needsAttention =
       unreadCompletion ||
+      child ||
       t.hasPendingApprovals ||
       t.hasPendingUserInput ||
       t.pendingSubagentRequest;
     if (needsAttention) unread++;
-    const keepShown =
-      enabled &&
-      shownKey !== null &&
-      t.latestRun?.status === "completed" &&
-      held?.key === shownKey &&
-      held.runId === t.latestRun.runId &&
-      !threadRuntimeIsActive(t.runtime) &&
-      key(t) === shownKey;
-    if (keepShown) nextHeld = held;
-    else if (
-      enabled &&
-      shownKey !== null &&
-      unreadCompletion &&
-      t.latestRun &&
-      key(t) === shownKey
-    ) {
-      nextHeld = { key: shownKey, runId: t.latestRun.runId };
+    // Keep a viewed result in place until navigation, but release it if the
+    // source disappears or starts another run. Count only genuinely unread rows.
+    if (enabled && parent === shownKey) {
+      if (
+        current &&
+        (side?.retained === current ||
+          (current.source === parent &&
+            t.latestRun?.status === "completed" &&
+            current.runId === t.latestRun.runId &&
+            !threadRuntimeIsActive(t.runtime)))
+      ) {
+        nextHeld = current;
+      }
+      if (unreadCompletion && (!nextHeld || activityTime(t) > nextHeld.at))
+        nextHeld = completionFor(t, parent, current);
+      if (child && (!nextHeld || child.at > nextHeld.at)) nextHeld = child;
     }
-    if (needsAttention || keepShown) pending.push(t);
-    else if (hasRunningWork(t) || sideActivity?.has(key(t))) running.push(t);
+    const kept = nextHeld?.parent === parent ? nextHeld : null;
+    if (needsAttention || kept) {
+      pending.push(t);
+      if (child || kept) pendingTimes.set(parent, Math.max(child?.at ?? 0, kept?.at ?? 0));
+    } else if (hasRunningWork(t) || side?.running.has(parent)) running.push(t);
   }
   if (nextHeld !== held) setHeld(nextHeld);
   const threads = enabled
-    ? [...byRecentActivity(pending), ...byRecentActivity(running, sideActivity)]
+    ? [...byRecentActivity(pending, pendingTimes), ...byRecentActivity(running, side?.running)]
     : [];
   return { threads, keys: new Set(threads.map(key)), unread };
 }
