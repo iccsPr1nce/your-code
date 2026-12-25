@@ -116,6 +116,19 @@
   "sideQuotesHint": "选中回复后，可将引用追加到当前侧聊或主对话的草稿中，不会自动发送。",
   "reportQuotes": "引用嵌入式 HTML 报告",
   "reportQuotesHint": "选中报告里的文字后可引用到输入框。切换此项会重新加载已打开的报告。",
+  "selectionToolbarPosition": "划词引用弹窗位置",
+  "selectionToolbarPositions": {
+    "above": "选区上方",
+    "below": "选区下方",
+    "cursor": "官方默认（鼠标下方）",
+    "off": "关闭划词弹窗"
+  },
+  "selectionToolbarPositionHints": {
+    "above": "显示在选中文字上方，顶部空间不足时自动切到下方，避免松手误触。",
+    "below": "显示在选中文字下方，底部空间不足时自动切到上方，避免压在鼠标指针下。",
+    "cursor": "沿用 T3 官方默认行为，拖动松手后将「引用」按钮直接放在鼠标指针下方。",
+    "off": "选中文字时不弹出悬浮引用栏，仅保留快捷键引用（可在「设置 → 快捷键」绑定「Chat: Cite Selection」）。"
+  },
   "askCurrent": "在当前侧聊中提问",
   "askNew": "在新侧聊中提问",
   "citeMain": "引用到主对话",

@@ -11,7 +11,7 @@ import { HtmlRenderDocument } from "~/components/files/BrowserDocumentFrame";
 import { Button } from "~/components/ui/button";
 import { QuoteContext, type QuoteActions } from "./quoteActions";
 import { QuoteDestinations } from "./QuoteDestinations";
-import { useWorkspaceText } from "./preferences";
+import { useWorkspacePreferences, useWorkspaceText } from "./preferences";
 
 const method = "workspace-extras/report-selection";
 // Only the selection leaves the sandbox. The host supplies IDs, chooses destinations
@@ -67,6 +67,8 @@ function ReportWithSelection({
   onQuoted: (() => void) | undefined;
 }) {
   const copy = useWorkspaceText();
+  const [prefs] = useWorkspacePreferences();
+  const toolbarPosition = prefs.enabled ? prefs.selectionToolbarPosition : "cursor";
   const gt = useGT();
   const localRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? localRef;
@@ -168,7 +170,15 @@ function ReportWithSelection({
       ((clip?.bottom ?? frame.ownerDocument.documentElement.clientHeight) - box.top) / scale,
     );
     const above = picked.top - node.offsetHeight - 6;
-    const y = above >= top ? above : picked.bottom + 6;
+    const below = picked.bottom + 6;
+    const y =
+      toolbarPosition === "below"
+        ? below + node.offsetHeight <= bottom
+          ? below
+          : above
+        : above >= top
+          ? above
+          : below;
     node.style.top = Math.max(top, Math.min(y, bottom - node.offsetHeight)) + "px";
   });
 
@@ -189,7 +199,7 @@ function ReportWithSelection({
   return (
     <>
       <HtmlRenderDocument {...props} frameRef={frameRef} srcDoc={markup} />
-      {picked && (
+      {picked && toolbarPosition !== "off" && (
         <div
           ref={toolbar}
           role="toolbar"

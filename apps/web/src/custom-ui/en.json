@@ -116,6 +116,19 @@
   "sideQuotesHint": "Append selected text to the open side chat or main draft without sending it.",
   "reportQuotes": "Quote embedded HTML reports",
   "reportQuotesHint": "Select report text to quote it in the composer. Changing this reloads open reports.",
+  "selectionToolbarPosition": "Selection quote toolbar position",
+  "selectionToolbarPositions": {
+    "above": "Above selection",
+    "below": "Below selection",
+    "cursor": "Official default (under cursor)",
+    "off": "Hide selection toolbar"
+  },
+  "selectionToolbarPositionHints": {
+    "above": "Place above selected text, flipping below when space is tight, to avoid accidental clicks.",
+    "below": "Place below selected text, flipping above when space is tight, clear of the pointer.",
+    "cursor": "Use T3’s default placement with Cite directly under the cursor on drag release.",
+    "off": "Do not show the floating toolbar on selection. Keyboard shortcut citing still works (bind “Chat: Cite Selection” in Settings → Keybindings)."
+  },
   "askCurrent": "Ask in current side chat",
   "askNew": "Ask in new side chat",
   "citeMain": "Quote in main chat",

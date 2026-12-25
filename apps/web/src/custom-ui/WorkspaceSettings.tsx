@@ -26,6 +26,7 @@ import { Switch } from "~/components/ui/switch";
 import { isWindowsPlatform } from "~/lib/utils";
 import {
   defaults,
+  SELECTION_TOOLBAR_POSITIONS,
   UI_VERSION,
   USAGE_LAYOUTS,
   useWorkspaceText,
@@ -117,6 +118,39 @@ export function WorkspaceSettings() {
         {toggle("archivePromotedSide", copy.archivePromotedHint, !prefs.promoteSide)}
         {toggle("sideQuotes", copy.sideQuotesHint)}
         {toggle("reportQuotes", copy.reportQuotesHint)}
+        <SettingsRow
+          title={copy.selectionToolbarPosition}
+          description={copy.selectionToolbarPositionHints[prefs.selectionToolbarPosition]}
+          devicePreference
+          control={
+            <Select<(typeof SELECTION_TOOLBAR_POSITIONS)[number]>
+              value={prefs.selectionToolbarPosition}
+              disabled={!prefs.enabled}
+              onValueChange={(selectionToolbarPosition) => {
+                if (selectionToolbarPosition) {
+                  set((prev) => ({ ...prev, selectionToolbarPosition }));
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-label={copy.selectionToolbarPosition}
+                className="w-full sm:w-52"
+              >
+                <SelectValue>
+                  {copy.selectionToolbarPositions[prefs.selectionToolbarPosition]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {SELECTION_TOOLBAR_POSITIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {copy.selectionToolbarPositions[option]}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
       </SettingsSection>
       <SettingsSection title={copy.composer}>
         {toggle("composerInside", copy.composerHint)}
