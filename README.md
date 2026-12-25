@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.4.3/Your-Code-v0.4.3.zip"><b>下载 v0.4.3 前端 ZIP</b></a> |
+  <a href="https://github.com/iccsPr1nce/your-code/releases/download/v0.4.4/Your-Code-v0.4.4.zip"><b>下载 v0.4.4 前端 ZIP</b></a> |
   <a href="https://github.com/iccsPr1nce/your-code/releases">版本记录</a> |
   <a href="WORKSPACE-UI.md">使用指南</a> |
   <a href="#从源码构建">从源码构建</a> |
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/Release-v0.4.3-0d9488" alt="Release v0.4.3" /></a>
+  <a href="https://github.com/iccsPr1nce/your-code/releases/tag/v0.4.4"><img src="https://img.shields.io/badge/Release-v0.4.4-0d9488" alt="Release v0.4.4" /></a>
   <a href="https://github.com/pingdotgg/t3code/tree/v0.1.17"><img src="https://img.shields.io/badge/T3%20Code-v0.1.17-334155" alt="Based on T3 Code v0.1.17" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb" alt="MIT License" /></a>
 </p>
@@ -66,7 +66,7 @@
 
 **侧聊转为主对话。** 侧聊最后一轮完成后，点击右上角的分叉按钮，即可将侧聊记录带入同一项目下的新对话。原侧聊默认保留，可在「设置 → 前端强化 → 会话与通知」开启自动归档。有未发送的草稿或新任务时，原侧聊仍会保留。
 
-**引用与批注。** 在主对话里选中助手回复，可以选「在当前侧聊中提问」或「在新侧聊中提问」；在侧聊里选中回复，也能「引用到主对话」，或者点标题旁的「复制侧聊链接」粘贴到其他会话里引用。跨对话引用只追加到目标输入框，保留原有草稿、不自动发送，并支持附带批注。对话里的自包含 HTML 报告也能直接划选文字引用，点引用可跳回报告对应位置。划词引用弹窗默认显示在选区上方以避免松手误触，也可在「设置 → 前端强化 → 会话与通知」切换为选区下方、官方默认（鼠标下方）或关闭弹窗（保留快捷键引用）。
+**引用与批注。** 在主对话里选中助手回复，可以选「在当前侧聊中提问」或「在新侧聊中提问」；在侧聊里选中回复，也能「引用到主对话」，或者点标题旁的「复制侧聊链接」粘贴到其他会话里引用。跨对话引用只追加到目标输入框，保留原有草稿、不自动发送，并支持附带批注。对话里的自包含 HTML 报告也能直接划选文字引用，点引用可跳回报告对应位置。划词引用弹窗默认跟随鼠标松手位置并向右偏移（不压在指针下误触），也可在「设置 → 前端强化 → 会话与通知」切换为选区上方、选区下方、官方默认（鼠标下方）或关闭弹窗（保留快捷键引用）。
 
 **无项目会话。** 分组显示时，「无项目」会话默认按最后一条消息从新到旧排列。旧聊天收到新回复也会排到前面。可在「设置 → 前端强化 → 会话与通知」关闭此项。
 
@@ -102,7 +102,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.4.3.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.3/Your-Code-v0.4.3.zip)**，完整解压到一个长期保留的目录。
+1. 前往 [Releases](https://github.com/iccsPr1nce/your-code/releases) 下载 **[Your-Code-v0.4.4.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.4/Your-Code-v0.4.4.zip)**，完整解压到一个长期保留的目录。
 2. 先保存还没发送的草稿，在支持自定义前端的 T3 Code 桌面版里打开 **View → Use Custom Frontend…**（Windows 按 `Alt` 显示菜单，macOS 用顶部菜单）。
 3. 选中直接包含 `index.html` 和 `assets` 的文件夹。自定义前端能访问客户端的数据和功能，确认来源可信后再点 **Trust and Use**。
 4. 打开 **设置 → 前端强化** 按需调整开关。所有偏好只存在本机，发行包不带任何个人配置。
@@ -112,7 +112,7 @@
 
 ## Quick start
 
-Download **[Your-Code-v0.4.3.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.3/Your-Code-v0.4.3.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.17`.
+Download **[Your-Code-v0.4.4.zip](https://github.com/iccsPr1nce/your-code/releases/download/v0.4.4/Your-Code-v0.4.4.zip)** from [Releases](https://github.com/iccsPr1nce/your-code/releases) and extract it to a permanent folder. In T3 Code Desktop, choose **View → Use Custom Frontend…** and select the folder containing `index.html`. Only trust builds you have verified. To undo at any time, choose **View → Restore Bundled Frontend**. This release targets desktop `v0.1.17`.
 
 ## 工作原理与自定义
 

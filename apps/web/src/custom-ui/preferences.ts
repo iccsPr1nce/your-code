@@ -6,9 +6,15 @@ import { useLocale } from "gt-react";
 import { createContext } from "react";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 
-export const UI_VERSION = "v0.4.3";
+export const UI_VERSION = "v0.4.4";
 export const USAGE_LAYOUTS = ["auto", "minimal", "horizontal", "windows", "monitor"] as const;
-export const SELECTION_TOOLBAR_POSITIONS = ["above", "below", "cursor", "off"] as const;
+export const SELECTION_TOOLBAR_POSITIONS = [
+  "cursor-right",
+  "above",
+  "below",
+  "cursor",
+  "off",
+] as const;
 const on = Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true)));
 const stringList = Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([])));
 const stringMap = Schema.Record(Schema.String, Schema.String).pipe(
@@ -36,7 +42,7 @@ const Preferences = Schema.Struct({
   sideQuotes: on,
   reportQuotes: on,
   selectionToolbarPosition: Schema.Literals(SELECTION_TOOLBAR_POSITIONS).pipe(
-    Schema.withDecodingDefault(Effect.succeed("above" as const)),
+    Schema.withDecodingDefault(Effect.succeed("cursor-right" as const)),
   ),
   composerInside: on,
   usageLayout: Schema.Literals(USAGE_LAYOUTS).pipe(
@@ -74,7 +80,7 @@ export const defaults: typeof Preferences.Type = {
   archivePromotedSide: false,
   sideQuotes: true,
   reportQuotes: true,
-  selectionToolbarPosition: "above",
+  selectionToolbarPosition: "cursor-right",
   composerInside: true,
   usageLayout: "auto",
   limits: true,

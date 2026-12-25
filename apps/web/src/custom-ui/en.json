@@ -118,12 +118,14 @@
   "reportQuotesHint": "Select report text to quote it in the composer. Changing this reloads open reports.",
   "selectionToolbarPosition": "Selection quote toolbar position",
   "selectionToolbarPositions": {
+    "cursor-right": "Follow cursor (offset right)",
     "above": "Above selection",
     "below": "Below selection",
     "cursor": "Official default (under cursor)",
     "off": "Hide selection toolbar"
   },
   "selectionToolbarPositionHints": {
+    "cursor-right": "Follow the mouse release point shifted to the right of the cursor to stay easy to reach without accidental clicks.",
     "above": "Place above selected text, flipping below when space is tight, to avoid accidental clicks.",
     "below": "Place below selected text, flipping above when space is tight, clear of the pointer.",
     "cursor": "Use T3’s default placement with Cite directly under the cursor on drag release.",

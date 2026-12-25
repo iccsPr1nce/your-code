@@ -118,12 +118,14 @@
   "reportQuotesHint": "选中报告里的文字后可引用到输入框。切换此项会重新加载已打开的报告。",
   "selectionToolbarPosition": "划词引用弹窗位置",
   "selectionToolbarPositions": {
+    "cursor-right": "跟随鼠标（右侧偏移）",
     "above": "选区上方",
     "below": "选区下方",
     "cursor": "官方默认（鼠标下方）",
     "off": "关闭划词弹窗"
   },
   "selectionToolbarPositionHints": {
+    "cursor-right": "跟随松手位置显示在鼠标指针右侧，既方便就近点击又不会压在鼠标下误触；靠右时自动避让到上方或下方。",
     "above": "显示在选中文字上方，顶部空间不足时自动切到下方，避免松手误触。",
     "below": "显示在选中文字下方，底部空间不足时自动切到上方，避免压在鼠标指针下。",
     "cursor": "沿用 T3 官方默认行为，拖动松手后将「引用」按钮直接放在鼠标指针下方。",

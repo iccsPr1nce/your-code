@@ -102,7 +102,18 @@ async function mountAndSelect(patch: Partial<typeof defaults>) {
 }
 
 describe("AssistantSelectionToolbar position preference", () => {
-  it("places toolbar above the selection by default", async () => {
+  it("follows the mouse shifted to the right by default without sitting under the cursor", async () => {
+    await using ctx = await mountAndSelect({ selectionToolbarPosition: "cursor-right" });
+    await expect
+      .poll(() => document.querySelector<HTMLElement>('[role="toolbar"]')?.getBoundingClientRect())
+      .toBeTruthy();
+    const box = document.querySelector<HTMLElement>('[role="toolbar"]')!.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(ctx.release.x + 12);
+    expect(ctx.release.y).toBeGreaterThanOrEqual(box.top);
+    expect(ctx.release.y).toBeLessThanOrEqual(box.bottom);
+  });
+
+  it("places toolbar above the selection when configured to above", async () => {
     await using ctx = await mountAndSelect({ selectionToolbarPosition: "above" });
     await expect
       .poll(() => document.querySelector<HTMLElement>('[role="toolbar"]')?.getBoundingClientRect())
