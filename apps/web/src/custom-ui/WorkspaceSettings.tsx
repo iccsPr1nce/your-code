@@ -112,6 +112,7 @@ export function WorkspaceSettings() {
             </Select>
           }
         />
+        {toggle("mouseBackToReading", copy.mouseBackToReadingHint)}
         {toggle("recentScratch", copy.recentScratchHint)}
         {isWindowsPlatform(navigator.platform) &&
           toggle("autoHideCompletions", copy.autoHideCompletionsHint)}

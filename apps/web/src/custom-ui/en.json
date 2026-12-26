@@ -112,8 +112,10 @@
   "notifications": "Sort by notifications",
   "autoHideCompletions": "Auto-hide completion banners on Windows",
   "autoHideCompletionsHint": "Use the Windows banner duration. Clicking a notification in Notification Center may not reopen the thread. Turn this off to keep completion banners on screen.",
-  "notificationsHint": "Show unread results from threads and side chats first. Opening the parent leaves side chats unread. After reading all results, switch threads to restore the original position.",
+  "notificationsHint": "Show unread results from threads and side chats first. A side chat’s completion still counts as activity on its parent after you read it.",
   "notificationOrder": "Thread order",
+  "mouseBackToReading": "Navigate reading history with mouse buttons",
+  "mouseBackToReadingHint": "Use the Back and Forward thumb buttons in chat. Each thread keeps its own history until you reload the window. Scrolling adds no entries.",
   "recentScratch": "Sort No project chats by last message",
   "recentScratchHint": "In grouped views, show chats with the newest messages or replies first. Pins and other projects keep their order.",
   "notificationOrders": {
@@ -121,7 +123,7 @@
     "recent": "Most recent activity"
   },
   "notificationOrderHints": {
-    "original": "Return read threads to their original pins, groups and manual order.",
+    "original": "Keep pins, groups and manual order. A newly completed side chat moves its parent up within its list.",
     "recent": "List threads below Priorities from newest to oldest. Switch back to restore pins and groups."
   },
   "priority": "Priorities",

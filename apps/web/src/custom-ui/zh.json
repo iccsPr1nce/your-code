@@ -112,8 +112,10 @@
   "notifications": "按通知排序",
   "autoHideCompletions": "Windows 会话完成通知自动收起",
   "autoHideCompletionsHint": "横幅按系统设置的时长显示。收起后，从通知中心点击可能无法跳回会话。关闭后，完成通知会保留到手动处理。",
-  "notificationsHint": "主对话和侧聊完成待查看时，主对话优先显示。只打开主对话不会清除侧聊未读。全部查看后切换会话，卡片归位。",
+  "notificationsHint": "主对话和侧聊的未读结果优先显示。侧聊读完后，完成时间仍计入主对话的最近活动。",
   "notificationOrder": "会话排序模式",
+  "mouseBackToReading": "鼠标侧键前进与后退",
+  "mouseBackToReadingHint": "在聊天区用侧键后退或前进。每个对话单独记住跳转位置，切回来可继续。滚动不会新增记录，刷新窗口后清空。",
   "recentScratch": "「无项目」会话按最后消息排序",
   "recentScratchHint": "分组显示时，最近发过消息或收到回复的无项目会话排在前面。置顶和其他项目的顺序不变。",
   "notificationOrders": {
@@ -121,7 +123,7 @@
     "recent": "按最近活动时间"
   },
   "notificationOrderHints": {
-    "original": "离开优先区后，按原有置顶、分组和手动顺序归位。",
+    "original": "保留置顶、分组和手动顺序。新完成的侧聊会把主对话移到所在列表的近期位置。",
     "recent": "优先区下方按最近活动从新到旧排列。置顶和分组暂时合并显示，切回后恢复。"
   },
   "priority": "优先事项",

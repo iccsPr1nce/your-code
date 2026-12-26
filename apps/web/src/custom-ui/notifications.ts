@@ -55,27 +55,27 @@ function sideChatActivity(
 ) {
   const running = new Map<string, number>();
   const unread = new Map<string, Completion>();
+  const completed = new Map<string, number>();
   let retained: Completion | null = null;
   for (const chat of shells) {
     const { sideChat, parentThreadId } = chat.lineage;
-    if (!sideChat || !parentThreadId || chat.archivedAt) continue;
+    if (!sideChat || !parentThreadId || chat.archivedAt || chat.deletedAt) continue;
     const parent = scopedThreadKey(scopeThreadRef(chat.environmentId, parentThreadId));
     if (hasRunningWork(chat)) {
       running.set(parent, Math.max(running.get(parent) ?? 0, activityTime(chat)));
     }
-    if (
-      !showUnread ||
-      chat.latestRun?.status !== "completed" ||
-      threadRuntimeIsActive(chat.runtime)
-    )
-      continue;
+    if (chat.latestRun?.status !== "completed" || threadRuntimeIsActive(chat.runtime)) continue;
+    // Visits acknowledge a result but never change when it arrived. Ignore agent children.
+    const at = Date.parse(chat.latestRun.completedAt ?? "");
+    if (at > (completed.get(parent) ?? 0)) completed.set(parent, at);
+    if (!showUnread) continue;
     if (held?.parent === parent && held.runId === chat.latestRun.runId && held.source === key(chat))
       retained = held;
     if (!unreadResult(chat, visits)) continue;
     const result = completionFor(chat, parent, held);
     if (result.at > (unread.get(parent)?.at ?? -1)) unread.set(parent, result);
   }
-  return { running, unread, retained };
+  return { running, unread, retained, completed };
 }
 
 // Resolve activity once per row. Reading a thread does not change its activity.
@@ -90,6 +90,48 @@ export function byRecentActivity(
     }))
     .sort((a, b) => b.at - a.at)
     .map(({ thread }) => thread);
+}
+
+// Merge parents back into the native order without reordering unrelated rows.
+// A manual move made after the most recent reply still takes precedence.
+export function placeCompletedSideChats(
+  threads: readonly EnvironmentThreadShell[],
+  completed: ReadonlyMap<string, number> | undefined,
+  folders: boolean,
+) {
+  if (!completed?.size || threads.length < 2) return threads;
+  const groups = new Map<string | null, number[]>();
+  const times = new Map<EnvironmentThreadShell, number>();
+  for (const [index, thread] of threads.entries()) {
+    const group = folders ? null : (thread.group?.id ?? null);
+    const slots = groups.get(group);
+    if (slots) slots.push(index);
+    else groups.set(group, [index]);
+    const sideAt = completed.get(key(thread));
+    if (!sideAt) continue;
+    const at = Math.max(activityTime(thread), sideAt);
+    if (at > (Date.parse(thread.activeOrderAt ?? "") || 0)) times.set(thread, at);
+  }
+  if (!times.size) return threads;
+  const result = [...threads];
+  for (const slots of groups.values()) {
+    const parents = slots.map((i) => threads[i]!).filter((t) => times.has(t));
+    if (!parents.length) continue;
+    parents.sort((a, b) => times.get(b)! - times.get(a)!);
+    let next = 0;
+    let slot = 0;
+    for (const index of slots) {
+      const thread = threads[index]!;
+      if (times.has(thread)) continue;
+      const at = Math.max(activityTime(thread), Date.parse(thread.activeOrderAt ?? "") || 0);
+      while (next < parents.length && times.get(parents[next]!)! > at) {
+        result[slots[slot++]!] = parents[next++]!;
+      }
+      result[slots[slot++]!] = thread;
+    }
+    while (next < parents.length) result[slots[slot++]!] = parents[next++]!;
+  }
+  return result;
 }
 
 function lastMessageTime(thread: EnvironmentThreadShell) {
@@ -118,6 +160,7 @@ export function sortScratchMessages(
   threads: readonly EnvironmentThreadShell[],
   scratchKeys: ReadonlySet<string>,
   folders: boolean,
+  completed?: ReadonlyMap<string, number>,
 ) {
   const slots = new Map<string | null, number[]>();
   threads.forEach((thread, index) => {
@@ -132,7 +175,7 @@ export function sortScratchMessages(
     if (indices.length < 2) continue;
     const rows = indices.map((index) => ({
       thread: threads[index]!,
-      at: lastMessageTime(threads[index]!),
+      at: Math.max(lastMessageTime(threads[index]!), completed?.get(key(threads[index]!)) ?? 0),
     }));
     rows.sort((a, b) => b.at - a.at);
     sorted ??= [...threads];
@@ -197,5 +240,5 @@ export function usePriorityThreads(
   const threads = enabled
     ? [...byRecentActivity(pending, pendingTimes), ...byRecentActivity(running, side?.running)]
     : [];
-  return { threads, keys: new Set(threads.map(key)), unread };
+  return { threads, keys: new Set(threads.map(key)), unread, completed: side?.completed };
 }

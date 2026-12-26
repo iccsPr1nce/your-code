@@ -140,7 +140,7 @@ index d25a312be10ab0b38546a3a1758d2022b19d3208..c736a6f9ebc8b98337c70bcd3be920df
            threadId={threadId}
            {...(draftId ? { draftId } : {})}
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 82fb81fc8b19807677b5748b0088e7ecfe4a04ad..707e95587293b520c7fa95886cab49675a01e753 100644
+index 82fb81fc8b19807677b5748b0088e7ecfe4a04ad..32ec88f1f2b5831d893837a0ee700fc067de6ccc 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
 @@ -1,3 +1,6 @@
@@ -169,7 +169,7 @@ index 82fb81fc8b19807677b5748b0088e7ecfe4a04ad..707e95587293b520c7fa95886cab4967
  
  const PNG = Uint8Array.from(
    atob(
-@@ -147,6 +153,617 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
+@@ -147,6 +153,772 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
  });
  
@@ -784,11 +784,166 @@ index 82fb81fc8b19807677b5748b0088e7ecfe4a04ad..707e95587293b520c7fa95886cab4967
 +  expect(document.querySelector("[data-workspace-tasks]")).toBeTruthy();
 +});
 +
++it.each(["bottom", "send", "minimap", "switch"] as const)(
++  "mouse Back restores the exact reading line after a %s jump, ignoring wheel scrolls",
++  async (kind) => {
++    using styles = quoteLayout();
++    await page.viewport(1280, 800);
++    const thread = threadWithHistory("reading-" + kind, 6);
++    const paragraphs = Array.from({ length: 90 }, (_, i) => "Reading paragraph " + i);
++    const items = thread.items.map((item, i) =>
++      i === 5 && item.type === "assistant_message"
++        ? { ...item, text: paragraphs.join("\n\n") }
++        : item,
++    );
++    const other = threadWithHistory("reading-neighbor", 12);
++    using _env = installFakeEnvironment([{ ...thread, items }, other], { acceptCommands: true });
++    __setClientSettingsForTests({
++      ...DEFAULT_CLIENT_SETTINGS,
++      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++    });
++    const router = getRouter(
++      createMemoryHistory({
++        initialEntries: [`/${ENVIRONMENT_ID}/${other.id}`, `/${ENVIRONMENT_ID}/${thread.id}`],
++      }),
++    );
++    await router.load();
++    await using _app = await render(<AppRoot router={router} />, {
++      router: false,
++      container: styles.container,
++    });
++    const node = () => document.querySelector<HTMLElement>(".messages-timeline-scroll")!;
++    await expect.poll(() => node()?.scrollTop).toBeGreaterThan(1500);
++    let viewport = node();
++    const distance = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
++    const line = page.getByText("Reading paragraph 48", { exact: true });
++    const wheel = (deltaY: number) => {
++      viewport.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
++      viewport.scrollTop += deltaY;
++    };
++    const thumb = (button: number) =>
++      viewport.dispatchEvent(
++        new MouseEvent("mouseup", { bubbles: true, cancelable: true, button }),
++      );
++    wheel(-1480);
++    await expect.element(line).toBeInTheDocument();
++    wheel(line.element().getBoundingClientRect().top - viewport.getBoundingClientRect().top - 143);
++    const end = page.getByRole("button", { name: /Scroll to end/ });
++    await expect.element(end).toBeVisible();
++    const y = () =>
++      line.element().getBoundingClientRect().top - viewport.getBoundingClientRect().top;
++    await expect.poll(() => Math.abs(y() - 143)).toBeLessThan(3);
++    const start = y();
++    expect(thumb(3)).toBe(true);
++    if (kind === "send") {
++      await userEvent.click(page.getByTestId("composer-editor"));
++      await userEvent.keyboard("Explain that part{Enter}");
++      await expect
++        .poll(() => dispatchedCommands().some((c) => c.type === "message.dispatch"))
++        .toBe(true);
++    } else if (kind === "minimap") {
++      await page.getByRole("button", { name: "Next turn", exact: true }).click();
++    } else {
++      await end.click();
++    }
++    if (kind === "send") {
++      await expect.poll(() => document.body.innerText.includes("Explain that part")).toBe(true);
++      // The fake server accepts dispatch but never streams the new run. Move to the
++      // optimistic question as the live timeline would when it arrives.
++      wheel(distance());
++    }
++    if (kind !== "minimap") await expect.poll(distance).toBeLessThan(3);
++    else await expect.poll(() => !line.query() || Math.abs(y() - start) > 350).toBe(true);
++    expect(thumb(4)).toBe(true);
++    wheel(-137);
++    const second = distance();
++    const press = async (button: "back" | "forward") => {
++      const rect = viewport.getBoundingClientRect();
++      const frame = window.frameElement?.getBoundingClientRect();
++      for (const type of ["mousePressed", "mouseReleased"] as const) {
++        await cdp().send("Input.dispatchMouseEvent", {
++          type,
++          x: rect.left + 90 + (frame?.left ?? 0),
++          y: rect.top + 100 + (frame?.top ?? 0),
++          button,
++          buttons: type === "mouseReleased" ? 0 : button === "back" ? 8 : 16,
++          clickCount: 1,
++        });
++      }
++    };
++    if (kind === "bottom" || kind === "switch") {
++      await expect.element(end).toBeVisible();
++      await end.click();
++      await expect.poll(distance).toBeLessThan(3);
++      await press("back");
++      await expect.poll(() => Math.abs(distance() - second)).toBeLessThan(3);
++      await expect.element(end).toBeVisible();
++    }
++    await press("back");
++    await expect.poll(() => Math.abs(y() - start)).toBeLessThan(3);
++    await expect.element(end).toBeVisible();
++    expect(thumb(3)).toBe(true);
++    if (kind === "switch") {
++      // The host handles the extra Back and the first Forward. This test uses memory history.
++      await act(async () => {
++        router.history.back();
++      });
++      await expect
++        .element(page.getByText("Answer 11 for reading-neighbor.", { exact: true }))
++        .toBeVisible();
++      viewport = node();
++      await expect.poll(() => viewport.scrollTop).toBeGreaterThan(100);
++      expect(thumb(4)).toBe(true);
++      expect(thumb(3)).toBe(true);
++      await act(async () => {
++        router.history.forward();
++      });
++      await expect.element(line).toBeInTheDocument();
++      viewport = node();
++      await expect.poll(() => Math.abs(y() - start)).toBeLessThan(3);
++      await expect.element(end).toBeVisible();
++    }
++    wheel(61);
++    const shifted = y();
++    await press("forward");
++    await expect.poll(() => Math.abs(distance() - second)).toBeLessThan(3);
++    if (kind === "bottom" || kind === "switch") {
++      if (kind === "switch") {
++        // Switch from the middle of the history as well, with both directions available.
++        await act(async () => {
++          await router.navigate({ to: "/" + ENVIRONMENT_ID + "/" + other.id });
++        });
++        await expect
++          .element(page.getByText("Answer 11 for reading-neighbor.", { exact: true }))
++          .toBeVisible();
++        await act(async () => {
++          router.history.back();
++        });
++        await expect.element(line).toBeInTheDocument();
++        viewport = node();
++        await expect.poll(() => Math.abs(distance() - second)).toBeLessThan(3);
++        await expect.element(end).toBeVisible();
++      }
++      await press("forward");
++      await expect.poll(distance).toBeLessThan(3);
++      await press("back");
++      await expect.poll(() => Math.abs(distance() - second)).toBeLessThan(3);
++    } else expect(thumb(4)).toBe(true);
++    await press("back");
++    await expect.poll(() => Math.abs(y() - shifted)).toBeLessThan(3);
++    await expect.element(end).toBeVisible();
++    await end.click();
++    await expect.poll(distance).toBeLessThan(3);
++    // A new jump after going back starts a new branch.
++    expect(thumb(4)).toBe(true);
++  },
++);
++
  // Null runs the real compression; a test sets it to hold an image in preparation.
  const compression = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
  vi.mock(import("~/lib/imageCompression"), async (original) => {
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58acdd02ca 100644
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..010ff460d01a5fa9e604c0cbb378c91dc10811a5 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -2,6 +2,9 @@ import {
@@ -859,7 +1014,21 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
    const isMobileViewport = useMediaQuery("max-sm");
    // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
    const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
-@@ -3559,7 +3585,10 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2617,9 +2643,13 @@ export default function ChatView(props: ChatViewProps) {
+     onTimelineFooterGrowStable,
+     onIsAtEndChangeStable,
+     anchorNewTurn,
++    rememberJump,
++    onTimelineThumb,
++    jumpToEnd,
+     attachTimelineViewport,
+     attachComposerOverlay: attachFollowComposerOverlay,
+   } = useTimelineFollow({
++    mouseBackToReading: uiPreferences.enabled && uiPreferences.mouseBackToReading,
+     legendListRef,
+     loadOldestHistory: serverThreadHistory.hasMoreHistory ? loadOldestTimelineHistory : undefined,
+     composerTimelineInset,
+@@ -3559,7 +3589,10 @@ export default function ChatView(props: ChatViewProps) {
    const openSideChatStable = useStableCallback(() => void sideChat.open());
    // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
    const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
@@ -871,7 +1040,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
    );
    const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
    const sendSideChatStable = useStableCallback(sideChat.open);
-@@ -4064,7 +4093,25 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4064,7 +4097,25 @@ export default function ChatView(props: ChatViewProps) {
    };
    const handleUnreadyDroppedImagesStable = useStableCallback(handleUnreadyDroppedImages);
    // Above the early return, where React Compiler can cache it for the side chat pane.
@@ -897,7 +1066,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
      hostRef: scopeThreadRef(environmentId, threadId),
      openToolDiff: onOpenToolDiffStable,
      runShellCommand: runSideChatShellCommandStable,
-@@ -4187,6 +4234,74 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4187,6 +4238,74 @@ export default function ChatView(props: ChatViewProps) {
    } = activeThread;
    const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
  
@@ -972,15 +1141,38 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
    const content = (
      <div
        ref={setWorkspaceLayoutElement}
-@@ -4317,6 +4432,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4209,7 +4328,11 @@ export default function ChatView(props: ChatViewProps) {
+           } as CSSProperties
+         }
+         inert={rightPanelMaximized}
+-        onMouseUp={preventMiddleClickPasteOutsideEditable}
++        onMouseDown={onTimelineThumb}
++        onMouseUp={(event) => {
++          preventMiddleClickPasteOutsideEditable(event);
++          onTimelineThumb(event);
++        }}
+       >
+         {embedded ? null : (
+           <header
+@@ -4317,6 +4440,8 @@ export default function ChatView(props: ChatViewProps) {
                <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                  <ThreadTimeline
                    turnNavigationRef={turnNavigationRef}
++                  onBeforeJump={rememberJump}
 +                  quoteActions={quotes.actions}
                    pendingApprovals={pendingApprovals}
                    heldApprovalRequestIds={heldApprovalRequestIds}
                    respondingRequestIds={respondingRequestIds}
-@@ -4500,7 +4616,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4438,7 +4563,7 @@ export default function ChatView(props: ChatViewProps) {
+                 <ScrollToEndButton
+                   bottom={scrollToEndClearance + 4}
+                   summary={scrollToEndSummary}
+-                  onScrollToEnd={() => scrollToEnd(true)}
++                  onScrollToEnd={jumpToEnd}
+                 />
+               )}
+             </div>
+@@ -4500,7 +4625,9 @@ export default function ChatView(props: ChatViewProps) {
                        onOpenThread={onOpenRelatedThreadStable}
                      />
                      <div className="relative">
@@ -991,7 +1183,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4535,6 +4653,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4535,6 +4662,7 @@ export default function ChatView(props: ChatViewProps) {
                              {!composerMounted ? null : (
                                <ChatComposer
                                  onPromptEdit={prepareWorktreeOnEdit}
@@ -999,7 +1191,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
                                  canOperateThread={canOperateThread}
                                  reportedModelSelection={reportedModelSelection}
                                  multipleModelSelections={multipleModelSelections}
-@@ -4544,6 +4663,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4544,6 +4672,7 @@ export default function ChatView(props: ChatViewProps) {
                                  }
                                  onMultipleModelSelectionsChange={setMultipleModelSelectionsStable}
                                  composerRef={composerRef}
@@ -1007,7 +1199,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
                                  composerDraftTarget={composerDraftTarget}
                                  environmentId={environmentId}
                                  attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
-@@ -4604,6 +4724,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4604,6 +4733,7 @@ export default function ChatView(props: ChatViewProps) {
                                      ? EMPTY_COMPOSER_BANNER_ITEMS
                                      : composerBannerItems
                                  }
@@ -1015,7 +1207,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..707b32a6a6dcbc5733ab036056a5ef58
                                  resumeCompactionTokens={resumeCompactionTokens}
                                  keepFullHistory={keepFullHistory}
                                  onToggleKeepFullHistory={toggleKeepFullHistoryStable}
-@@ -4716,73 +4837,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4716,73 +4846,7 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
@@ -1186,7 +1378,7 @@ index dd80b5277e19d63e26755e35909f1eaeecf09d5d..79e29fa6c3afb1f4c4e6fffa47a91319
    const candidates = input.fallbackProjects
      ? [input.project, ...input.fallbackProjects]
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59505d0154 100644
+index 32047c8803a1a249775de041618d03e824d96a3e..8078f052e61a2ffa178790fa0eb9c60d58efbc34 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -24,6 +24,7 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
@@ -1207,7 +1399,7 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
    SidebarChromeFooter: () => null,
  }));
  
-@@ -874,6 +876,304 @@ describe("sidebar settle sweep", () => {
+@@ -874,6 +876,417 @@ describe("sidebar settle sweep", () => {
  });
  
  describe("sidebar thread click", () => {
@@ -1457,6 +1649,119 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
 +    expect(heading()?.textContent).toContain("2");
 +  });
 +
++  it.each(["original", "recent", "scratch"])(
++    "keeps a read side chat's completion in the parent activity order (%s)",
++    async (notificationOrder) => {
++      const prefsKey = "local:workspace-ui:v1";
++      const previous = localStorage.getItem(prefsKey);
++      const settings = getClientSettings();
++      using cleanup = new DisposableStack();
++      cleanup.defer(() => {
++        __setClientSettingsForTests(settings);
++        if (previous === null) localStorage.removeItem(prefsKey);
++        else localStorage.setItem(prefsKey, previous);
++      });
++      __setClientSettingsForTests({
++        ...DEFAULT_CLIENT_SETTINGS,
++        boringSidebarEnabled: notificationOrder === "scratch",
++      });
++      localStorage.setItem(
++        prefsKey,
++        JSON.stringify({
++          enabled: true,
++          limits: false,
++          context: true,
++          sideChats: true,
++          agents: true,
++          notifications: true,
++          notificationOrder: notificationOrder === "recent" ? "recent" : "original",
++        }),
++      );
++      const proj = {
++        ...project("read-side-" + notificationOrder),
++        ...(notificationOrder === "scratch" ? { isScratch: true as const } : {}),
++      };
++      const at = (n: number) => "2026-06-20T00:0" + n + ":00.000Z";
++      const done = (index: number, minute: number): EnvironmentThreadShell => {
++        const row = threadShell(proj.id, index);
++        return {
++          ...row,
++          source: { ...row.source, latestRunCompletedAt: DateTime.makeUnsafe(at(minute)) },
++          createdAt: at(index),
++          latestUserMessageAt: at(index),
++          lastVisitedAt: at(9),
++          latestRun: {
++            runId: RunId.make("done-" + index),
++            status: "completed",
++            requestedAt: at(index),
++            startedAt: at(index),
++            completedAt: at(minute),
++            assistantMessageId: null,
++          },
++        };
++      };
++      const parent = done(0, 0);
++      const side = (index: number, minute: number) => ({
++        ...done(index, minute),
++        lineage: {
++          rootThreadId: parent.id,
++          parentThreadId: parent.id,
++          relationshipToParent: "fork" as const,
++          sideChat: true,
++        },
++      });
++      const second = done(2, 4);
++      const agent = {
++        ...done(5, 9),
++        lineage: {
++          rootThreadId: second.id,
++          parentThreadId: second.id,
++          relationshipToParent: "subagent" as const,
++        },
++      };
++      vi.mocked(useProjects).mockReturnValue([proj]);
++      const view = (selected: boolean, read: boolean, latest: number) => {
++        vi.mocked(useQuietThreadShells).mockReturnValue([
++          parent,
++          second,
++          done(3, latest),
++          agent,
++          { ...side(1, 7), lastVisitedAt: read ? at(9) : null },
++          side(4, 5),
++          { ...side(6, 9), archivedAt: at(9) },
++          { ...side(7, 9), environmentId: EnvironmentId.make("other") },
++        ]);
++        vi.mocked(useThreadRouteTarget).mockReturnValue({
++          kind: "server",
++          threadRef: scopeThreadRef(proj.environmentId, selected ? parent.id : second.id),
++        });
++        return (
++          <SidebarProvider>
++            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++          </SidebarProvider>
++        );
++      };
++      await using screen = await render(view(true, false, 6));
++      const order = () =>
++        Array.from(
++          screen.container.querySelectorAll<HTMLElement>("[data-thread-item]:not([inert])"),
++          (el) => el.dataset.threadItem?.split("thread-").at(-1),
++        );
++      expect(
++        screen.container
++          .querySelector("[data-priority-count]")
++          ?.getAttribute("data-priority-count"),
++      ).toBe("1");
++      await screen.rerender(view(true, true, 6));
++      expect(screen.container.querySelector("[data-priority-count]")).toBeNull();
++      await screen.rerender(view(false, true, 6));
++      await expect.poll(() => screen.container.querySelector("[data-priority-heading]")).toBeNull();
++      await expect.poll(order).toEqual(["0", "3", "2"]);
++      await screen.rerender(view(false, true, 8));
++      await expect.poll(order).toEqual(["3", "0", "2"]);
++    },
++  );
++
 +  it("keeps a newly read completion in its priority slot until another thread opens", async () => {
 +    const proj = project("active");
 +    const completed = (index: number, read: boolean) => {
@@ -1512,7 +1817,7 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
    // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
    it("opens another thread when the click arrives with a double-click count", async () => {
      const activeProject = project("active");
-@@ -1141,6 +1441,26 @@ function overflowingParts(card: HTMLElement) {
+@@ -1141,6 +1554,26 @@ function overflowingParts(card: HTMLElement) {
  }
  
  describe("sidebar thread card layout", () => {
@@ -1539,7 +1844,7 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
    const states = ["plain", "long", "linked", "working", "pinned"] as const;
    const RUNNING_TERMINALS = ["term-1"];
    // Heights per thread state, in the order above, including the li's py-0.5.
-@@ -1330,6 +1650,7 @@ describe("sidebar thread card layout", () => {
+@@ -1330,6 +1763,7 @@ describe("sidebar thread card layout", () => {
      const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
      await using _viewport = await useDesktopViewport();
      using stack = new DisposableStack();
@@ -1547,7 +1852,7 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
      const root = document.documentElement;
      const previousFontSize = root.style.fontSize;
      root.style.fontSize = `${16 * scale}px`;
-@@ -1530,6 +1851,7 @@ describe("sidebar thread card layout", () => {
+@@ -1530,6 +1964,7 @@ describe("sidebar thread card layout", () => {
    it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
      await using _viewport = await useDesktopViewport();
      using stack = new DisposableStack();
@@ -1556,12 +1861,13 @@ index 32047c8803a1a249775de041618d03e824d96a3e..44a41918353338de813cadffc07ecd59
      stack.defer(() => __setClientSettingsForTests(previousSettings));
      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55828f77a2 100644
+index 51e109708f545aa6c362b861cf95a3241b1f0706..46b42ba86fe07d103ac84e91bed242b1cfe2d333 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1,3 +1,17 @@
+@@ -1,3 +1,18 @@
 +import {
 +  byRecentActivity,
++  placeCompletedSideChats,
 +  sortScratchMessages,
 +  usePriorityThreads,
 +} from "~/custom-ui/notifications";
@@ -1577,7 +1883,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
  import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
-@@ -81,7 +95,7 @@ import {
+@@ -81,7 +96,7 @@ import {
  } from "@t3tools/client-runtime/environment";
  import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
  
@@ -1586,7 +1892,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
  import {
    memo,
    useEffect,
-@@ -533,6 +547,10 @@ function routeThreadOnly(
+@@ -533,6 +548,10 @@ function routeThreadOnly(
  
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
@@ -1597,7 +1903,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
    readonly projectScopeKey: string | null;
    readonly scopedProjectKeys: ReadonlySet<string> | null;
    readonly serverConfigs: ReadonlySet<EnvironmentId>;
-@@ -563,7 +581,9 @@ function useSidebarThreads(input: {
+@@ -563,7 +582,9 @@ function useSidebarThreads(input: {
    const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
    // Folders already separate the work, so boring mode has no Working shelf.
    const workingShelfEnabled =
@@ -1608,7 +1914,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
    const inboxReturnsVersion = useSyncExternalStore(
      inboxReturns.subscribe,
      inboxReturns.getSnapshot,
-@@ -615,6 +635,28 @@ function useSidebarThreads(input: {
+@@ -615,6 +636,36 @@ function useSidebarThreads(input: {
  
    const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
      partition;
@@ -1626,18 +1932,26 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
 +  const remainingActive = priority.keys.size ? activeThreads.filter(regular) : activeThreads;
 +  // The timeline changes display order only. The underlying pin and group keys stay intact.
 +  const normalPinned = input.recentFirst ? EMPTY_THREADS : remainingPinned;
-+  const normalActive = input.recentFirst
-+    ? byRecentActivity([...remainingPinned, ...remainingActive])
-+    : input.scratchKeys?.size &&
-+        (folderGroups !== null ||
-+          activeThreads.some((thread) => thread.group != null) ||
-+          [...serverConfigs].some(readEnvironmentThreadGroupsEnabled))
-+      ? sortScratchMessages(remainingActive, input.scratchKeys, folderGroups !== null)
-+      : remainingActive;
++  const orderedActive = input.recentFirst
++    ? byRecentActivity([...remainingPinned, ...remainingActive], priority.completed)
++    : placeCompletedSideChats(remainingActive, priority.completed, folderGroups !== null);
++  const normalActive =
++    !input.recentFirst &&
++    input.scratchKeys?.size &&
++    (folderGroups !== null ||
++      activeThreads.some((thread) => thread.group != null) ||
++      [...serverConfigs].some(readEnvironmentThreadGroupsEnabled))
++      ? sortScratchMessages(
++          orderedActive,
++          input.scratchKeys,
++          folderGroups !== null,
++          priority.completed,
++        )
++      : orderedActive;
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -651,7 +693,7 @@ function useSidebarThreads(input: {
+@@ -651,7 +702,7 @@ function useSidebarThreads(input: {
    const projectFolders =
      folderGroups === null
        ? null
@@ -1646,7 +1960,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
            const collapsed = !resolveProjectExpanded(
              projectExpandedById,
              sidebarFolderExpansionKeys(folder.group),
-@@ -676,9 +718,10 @@ function useSidebarThreads(input: {
+@@ -676,9 +727,10 @@ function useSidebarThreads(input: {
            };
          });
    const orderedThreads = [
@@ -1659,7 +1973,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
        : projectFolders.flatMap((folder) => folder.threads)),
      ...visibleWorkingThreads,
      ...visibleSnoozedThreads,
-@@ -697,6 +740,9 @@ function useSidebarThreads(input: {
+@@ -697,6 +749,9 @@ function useSidebarThreads(input: {
    return {
      ...partition,
      workingShelfEnabled,
@@ -1669,7 +1983,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      threads,
      searchableThreads:
        optimisticDrop === null
-@@ -1011,7 +1057,45 @@ function readRouteThreadKey(router: AnyRouter): string | null {
+@@ -1011,7 +1066,45 @@ function readRouteThreadKey(router: AnyRouter): string | null {
    return ref === null ? null : scopedThreadKey(ref);
  }
  
@@ -1716,7 +2030,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
    const gt = useGT();
    const messages = useMessages();
    const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
-@@ -1449,6 +1533,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1449,6 +1542,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        : { id: "pin", label: gt`Pin project`, icon: "pin" },
                    ]
                  : []),
@@ -1726,7 +2040,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
                { id: "project-settings", label: gt`Project settings`, icon: "settings" },
              ],
              position,
-@@ -1467,6 +1554,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1467,6 +1563,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "unpin":
              setProjectGroupPinned(group, clicked.value === "pin");
              return;
@@ -1736,7 +2050,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
            case "project-settings":
              openProjectSettings(group);
              return;
-@@ -1476,6 +1566,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1476,6 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
  
    const {
@@ -1744,7 +2058,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      pinnedThreads,
      draggableThreadKeys,
      activeThreads,
-@@ -1513,6 +1604,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1513,6 +1613,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      pinnedKeys,
      activeKeys,
    } = useSidebarThreads({
@@ -1762,7 +2076,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      projectScopeKey,
      scopedProjectKeys,
      serverConfigs,
-@@ -1522,12 +1624,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1522,12 +1633,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
@@ -1782,7 +2096,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      keepEmptyFolders: (group) =>
        scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
    });
-@@ -1537,7 +1640,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1537,7 +1649,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      useSidebarOutlines({
        sections: [
          ["pinned", pinnedThreads],
@@ -1791,7 +2105,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
          ["working", workingShelfExpanded ? visibleWorkingThreads : []],
          ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
          ["settled", settledShelfExpanded ? renderedSettledThreads : []],
-@@ -2095,6 +2198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2095,6 +2207,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // Folder rows drag out to the composer or onto another project's folder. Folders own their
    // order, so nothing sorts in the list.
    const isContextDrag =
@@ -1799,7 +2113,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      projectFolders !== null ||
      dragState?.contextDrag === true ||
      dragState?.activeSection === "working";
-@@ -2405,7 +2509,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2405,7 +2518,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        16;
      // dnd-kit compensates for the headers above the lifted row once, on pickup.
      dragScrollRef.current =
@@ -1812,7 +2126,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
          ? {
              viewport,
              top: viewport.scrollTop,
-@@ -2500,6 +2608,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2500,6 +2617,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      showThreadList &&
      draftIds.length === 0 &&
      !hasProjectFolders &&
@@ -1820,7 +2134,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
        0 &&
      (settledCount === 0 || scopedProjectGroups.length > 0);
-@@ -2551,6 +2660,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2551,6 +2669,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
      if (
        !hasProjectFolders &&
@@ -1828,7 +2142,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
        pinnedThreads.length +
          activeThreads.length +
          workingThreads.length +
-@@ -2617,6 +2727,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2617,6 +2736,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // Only order, section, or draft changes need layout reads and motion.
    const listMotionLayoutKey = [
      sidebarListItemsKey,
@@ -1836,7 +2150,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      projectFolders
        ?.map(
          (folder) =>
-@@ -2777,7 +2888,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2777,7 +2897,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            activationY: dragActivationY ?? null,
          });
    const handleThreadDragEnd = (event: DragEndEvent) => {
@@ -1845,7 +2159,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
      // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
      const overId = event.collisions?.[0]?.id ?? event.over?.id;
      const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
-@@ -3783,7 +3894,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3783,7 +3903,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
    return (
      <SidebarFolderDrop>
@@ -1885,7 +2199,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
-@@ -4085,6 +4227,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4085,6 +4236,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            sortableId={threadKey}
                            contextDrag={isContextDrag}
                            sortableDisabled={
@@ -1893,7 +2207,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
                              renamingThreadKey === threadKey ||
                              !draggableThreadKeys.has(threadKey) ||
                              optimisticDrop !== null
-@@ -4205,6 +4348,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4205,6 +4357,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          onFileDropDraft={handleFileDrop}
                        />,
                      ];
@@ -1924,7 +2238,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..13aff47377865bb9c72322ed861a3a55
                      for (const item of sidebarListItems) {
                        if (item.kind === "group") {
                          const outline = groupOutlines.get(item.key);
-@@ -4507,7 +4674,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4507,7 +4683,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            ) : null}
          </SidebarGroup>
        </SidebarContent>
@@ -2610,6 +2924,124 @@ index 69efa79d3ca83862cb7a886ae2dc05c4c1fe8043..cf9037efd437d88018524930011be2b9
                onAskInSideChat={props.onAskInSideChat}
                onCite={props.onCite}
                onClose={() => setExpandedSrc(null)}
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index 47b39895750784e812c32f5bc770e91ba2f12bca..d4c50072f0957086523876d0620d0c00c031d2b7 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -1596,6 +1596,7 @@ describe("MessagesTimeline citations", () => {
+       readonly messageId: MessageId | null;
+     }>({ threadKey: routeThreadKey, messageId: null });
+     const follow = useTimelineFollow({
++      mouseBackToReading: true,
+       legendListRef: listRef,
+       composerTimelineInset: 0,
+       routeThreadKey,
+@@ -1612,8 +1613,14 @@ describe("MessagesTimeline citations", () => {
+       setTimelineAnchor,
+     });
+     return (
+-      <div className="relative flex h-80 w-[640px] flex-col">
++      <div
++        className="relative flex h-80 w-[640px] flex-col"
++        data-chat-column
++        onMouseDown={follow.onTimelineThumb}
++        onMouseUp={follow.onTimelineThumb}
++      >
+         <MessagesTimeline
++          onBeforeJump={follow.rememberJump}
+           {...staticProps}
+           listRef={listRef}
+           routeThreadKey={routeThreadKey}
+@@ -1626,16 +1633,47 @@ describe("MessagesTimeline citations", () => {
+           onViewportAttach={follow.attachTimelineViewport}
+         />
+         {follow.showScrollToBottom ? (
+-          <ScrollToEndButton
+-            summary={null}
+-            bottom={4}
+-            onScrollToEnd={() => follow.scrollToEnd(true)}
+-          />
++          <ScrollToEndButton summary={null} bottom={4} onScrollToEnd={follow.jumpToEnd} />
+         ) : null}
+       </div>
+     );
+   }
+ 
++  it("mouse Back returns from a citation to the reading row even after history is prepended", async () => {
++    setup();
++    const thread = "environment-local:back-from-citation";
++    const entries = [
++      message("the cited answer", { role: "assistant" }, "cited"),
++      ...Array.from({ length: 30 }, (_, i) => message("Earlier message " + i, {}, "msg-" + i)),
++    ];
++    const view = (rows: Entry[], request: typeof CITATION_REQUEST | null) => (
++      <CitationFollowTimeline entries={rows} routeThreadKey={thread} citationRequest={request} />
++    );
++    rememberTimelinePosition(
++      thread,
++      { rowId: "entry-msg-22", offsetWithinRow: 13, scrollOffset: 0, atEnd: false },
++      false,
++    );
++    await using screen = await renderElement(view(entries, null));
++    const node = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
++    const offset = () =>
++      (screen.container
++        .querySelector('[data-timeline-row-id="entry-msg-22"]')
++        ?.getBoundingClientRect().top ?? NaN) - node.getBoundingClientRect().top;
++    await vi.waitFor(() => expect(Math.abs(offset() + 13)).toBeLessThan(3));
++    await screen.rerender(view(entries, CITATION_REQUEST));
++    await vi.waitFor(() =>
++      expect(screen.container.querySelector("[data-citation-highlighted]")).toBeTruthy(),
++    );
++    const more = [message("Older page", {}, "prepended"), ...entries];
++    await screen.rerender(view(more, null));
++    await vi.waitFor(() => expect(node.scrollTop).toBeLessThan(200));
++    expect(
++      node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 3 })),
++    ).toBe(false);
++    await vi.waitFor(() => expect(Math.abs(offset() + 13)).toBeLessThan(3));
++  });
++
+   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
+     setup();
+     const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 8d2ee4c0899d013ae45ede4f886073b02813e5f3..d0b91ed5a0941f5478a27baff81f9f92d2b3a266 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -391,6 +391,7 @@ interface MessagesTimelineProps {
+   activeFindMatch?: ThreadFindMatch | null;
+   findNavigationId?: number;
+   turnNavigationRef?: Ref<TimelineTurnNavigation>;
++  onBeforeJump?: () => void;
+ }
+ 
+ export interface TimelineTurnNavigation {
+@@ -458,6 +459,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   activeFindMatch = null,
+   findNavigationId = 0,
+   turnNavigationRef,
++  onBeforeJump,
+   latestRun,
+   announcedRun = null,
+   detailBehindShell = false,
+@@ -975,6 +977,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+       : null,
+     viewport: timelineViewportElement,
+     onManualNavigation: navigateTimeline,
++    // Reopening a route with a citation is not a new jump in the returning thread.
++    onBeforeJump: identityChanged ? undefined : onBeforeJump,
+   });
+   const [findListReady, setFindListReady] = useState(false);
+   const handleListLoad = () => {
+@@ -1970,6 +1974,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 hitStrip={minimapHitStrip}
+                 stripMap={minimapStripMap}
+                 onSelect={(item) => {
++                  onBeforeJump?.();
+                   navigateTimeline();
+                   void listRef.current?.scrollToIndex({
+                     index: item.rowIndex,
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
 index 54a8f2a130be1c58e5f2cea2ab3f89207db04c86..3ae0270285cd277e9ab244e99d683088ae7b9051 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
@@ -3088,6 +3520,32 @@ index 87205d86e5dae3545e66e03966276a72318a0e18..c96dfe2d9993224164026345b070d72e
            onCite={selectionAction(ctx.onCiteAssistantText)}
            onAskInSideChat={selectionAction(ctx.onAskAssistantTextInSideChat)}
            key={row.htmlRender.attachmentId}
+diff --git a/apps/web/src/components/chat/useAssistantCitationTarget.ts b/apps/web/src/components/chat/useAssistantCitationTarget.ts
+index 4be6e5947a15c999a02059eb85ef62a70fde67d5..c325b80c2d042e2b9d70a10efab576860afa41b7 100644
+--- a/apps/web/src/components/chat/useAssistantCitationTarget.ts
++++ b/apps/web/src/components/chat/useAssistantCitationTarget.ts
+@@ -37,11 +37,13 @@ export function useAssistantCitationTarget({
+   phase,
+   viewport,
+   onManualNavigation,
++  onBeforeJump,
+ }: {
+   request: AssistantCitationRequest | null;
+   phase: CitationPhase | null;
+   viewport: HTMLElement | null;
+   onManualNavigation: () => void;
++  onBeforeJump?: (() => void) | undefined;
+ }) {
+   const view = useOwnerWindow();
+   const [settlement, setSettlement] = useState<CitationSettlement | null>(null);
+@@ -74,6 +76,7 @@ export function useAssistantCitationTarget({
+     };
+     const activate = () => {
+       // The follow must yield before the citation row starts scrolling.
++      if (!done && listLoaded) onBeforeJump?.();
+       if (!done) onManualNavigation();
+     };
+     const retire = () => {
 diff --git a/apps/web/src/components/chat/useSideChat.ts b/apps/web/src/components/chat/useSideChat.ts
 index 93c7d3950436fc1c1f15df01a5ef7be1aef7a7b0..ec2632719b70ee46c8c778f846fdee37f5f6a5f5 100644
 --- a/apps/web/src/components/chat/useSideChat.ts
@@ -3156,6 +3614,86 @@ index 93c7d3950436fc1c1f15df01a5ef7be1aef7a7b0..ec2632719b70ee46c8c778f846fdee37
        return true;
      }),
    };
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+index 63ff33d1e3b9b2d56e0c874b669da0c72c484a9d..454055157cd248b033e3b6a6614978c8f2d0c477 100644
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -1,8 +1,10 @@
++import { createTimelineJumpHistory } from "~/custom-ui/timelineJumpHistory";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+ import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+ import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
+ import { Debouncer } from "@tanstack/react-pacer";
+ import {
++  type MouseEvent,
+   type SetStateAction,
+   useLayoutEffect,
+   useRef,
+@@ -148,6 +150,7 @@ function sameRunObservation(
+ }
+ 
+ interface TimelineFollowInput {
++  readonly mouseBackToReading?: boolean;
+   readonly legendListRef: RefObject<LegendListRef | null>;
+   readonly loadOldestHistory?: ((signal: AbortSignal) => Promise<unknown> | undefined) | undefined;
+   readonly composerTimelineInset: number;
+@@ -287,6 +290,27 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+   const anchorPending =
+     timelineAnchorMessageId !== null && laidOutAnchor !== timelineAnchorMessageId;
+   const viewportRef = useRef<TimelineViewport | null>(null);
++  const jumpHistory = useRef<ReturnType<typeof createTimelineJumpHistory> | null>(null);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore this thread's jump history and detach pending scrolls when leaving
++  useLayoutEffect(() => {
++    if (!input.mouseBackToReading || !visit.threadKey) return;
++    const history = createTimelineJumpHistory(visit.threadKey);
++    jumpHistory.current = history;
++    return () => {
++      jumpHistory.current = null;
++      history.dispose();
++    };
++  }, [visit, input.mouseBackToReading]);
++  const rememberJump = useStableCallback(() => {
++    const list = legendListRef.current;
++    const viewport = viewportRef.current;
++    if (list && viewport) jumpHistory.current?.remember(list, viewport);
++  });
++  const onTimelineThumb = useStableCallback((event: MouseEvent<HTMLElement>) => {
++    const list = legendListRef.current;
++    const viewport = viewportRef.current;
++    if (list && viewport) jumpHistory.current?.handleThumb(event, list, viewport);
++  });
+   const releaseFollowForNavigation = () => {
+     const { before } = followStore.dispatch(visit, { type: "navigated" });
+     if (before.mode === "following") viewportRef.current?.followReleased();
+@@ -404,6 +428,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     const viewport = viewportRef.current;
+     const list = legendListRef.current;
+     if (!viewport || !list || boundaryScrollRef.current?.key === key) return;
++    rememberJump();
+     if (key === "Home") viewport.navigate({ releasesFollow: true });
+     else followEnd();
+     const scroll = new AbortController();
+@@ -626,6 +651,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+ 
+   /** Arms the anchor for a message the user just sent, before its run exists. */
+   const anchorNewTurn = (threadKey: string, messageId: MessageId) => {
++    if (threadKey === activeThreadKey && !isTimelineAtLogicalEnd()) rememberJump();
+     if (boundaryScrollRef.current?.visit === visit) cancelBoundaryScroll();
+     followStore.dispatch(visit, { type: "followEnd" });
+     visitScroll().showScrollDebouncer.cancel();
+@@ -640,6 +666,12 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     onComposerPageScrollKeyUpStable,
+     onComposerPageScrollReleaseStable,
+     scrollToEnd: scrollToEndStable,
++    rememberJump,
++    onTimelineThumb,
++    jumpToEnd: () => {
++      rememberJump();
++      scrollToEndStable(true);
++    },
+     onTimelineAnchorReadyStable,
+     onTimelineAnchorSizeChangedStable,
+     onTimelineFooterGrowStable,
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx b/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
 index f603c92b14b00a96634d394ef3e805fec1fbd37a..b469a8e626a6b249f03e1f8fc1373c386e5ba8f1 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx

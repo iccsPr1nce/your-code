@@ -6,7 +6,7 @@ import { useLocale } from "gt-react";
 import { createContext } from "react";
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 
-export const UI_VERSION = "v0.5.0";
+export const UI_VERSION = "v0.5.1";
 export const USAGE_LAYOUTS = ["auto", "minimal", "horizontal", "windows", "monitor"] as const;
 export const SELECTION_TOOLBAR_POSITIONS = [
   "cursor-right",
@@ -30,6 +30,7 @@ const Preferences = Schema.Struct({
   usageEnvironments: stringList,
   enabled: Schema.Boolean,
   autoCheckFrontend: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  mouseBackToReading: on,
   notifications: on,
   recentScratch: on,
   notificationOrder: Schema.Literals(["original", "recent"]).pipe(
@@ -72,6 +73,7 @@ export const defaults: typeof Preferences.Type = {
   usageHiddenChips: [],
   usageEnvironments: [],
   autoCheckFrontend: false,
+  mouseBackToReading: true,
   notifications: true,
   recentScratch: true,
   notificationOrder: "original",
