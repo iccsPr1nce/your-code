@@ -8,16 +8,11 @@ import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  TurnItemId,
-  type AssetResource,
-  type ModelSelection,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { type AssetResource } from "@t3tools/contracts/assets";
 import * as Option from "effect/Option";
 
 import { newMessageId, newThreadId } from "~/lib/utils";

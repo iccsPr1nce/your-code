@@ -3,7 +3,7 @@
  */
 
 import { useLocale } from "gt-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -93,10 +93,7 @@ export function ProjectIconGenSettingsSection() {
   const usable = hasUsableConfig(config, { codexAvailable: codexStatus.available });
 
   const codexTargets = codexStatus.providers;
-  const distinctEnvCount = useMemo(
-    () => new Set(codexTargets.map((p) => p.environmentId)).size,
-    [codexTargets],
-  );
+  const distinctEnvCount = new Set(codexTargets.map((p) => p.environmentId)).size;
   const formatTargetLabel = (target: NormalizedCodexProvider | null | undefined): string => {
     if (!target) return "";
     const base = target.displayName || target.instanceId;
@@ -109,14 +106,8 @@ export function ProjectIconGenSettingsSection() {
     codexTargets.find((p) => p.instanceId === config.codexInstanceId) ??
     null;
 
-  const missingProjects = useMemo(
-    () => getMissingIconProjects(projects, config, snapshot),
-    [projects, config, snapshot],
-  );
-  const unsyncedEntries = useMemo(
-    () => getUnsyncedIconEntries(projects, config, snapshot),
-    [projects, config, snapshot],
-  );
+  const missingProjects = getMissingIconProjects(projects, config, snapshot);
+  const unsyncedEntries = getUnsyncedIconEntries(projects, config, snapshot);
   const storedIcons = snapshot.allIcons;
 
   const statusText =

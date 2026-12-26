@@ -1,8 +1,7 @@
-import {
-  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
+import { useServerConfigs } from "~/state/entities";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import { useGT } from "gt-react";
 import { QuoteIcon } from "lucide-react";
@@ -36,13 +35,18 @@ const selectionScript = `<script>(function(){
 
 type Props = ComponentProps<typeof HtmlRenderDocument> & {
   itemId: string | undefined;
-  onQuoted?: () => void;
 };
 type Picked = { text: string; top: number; bottom: number };
 
-export function SelectableReport({ itemId, onQuoted, ...props }: Props) {
+export function SelectableReport({ itemId, ...props }: Props) {
   const actions = use(QuoteContext);
-  if (!actions?.report || !props.threadRef || !itemId) return <HtmlRenderDocument {...props} />;
+  const configs = useServerConfigs();
+  const version =
+    props.threadRef && configs.get(props.threadRef.environmentId)?.environment.serverVersion;
+  // Older hosts return reports without the native selection bridge.
+  const legacy = version?.match(/^v?0\.1\.(\d+)/);
+  if (!actions?.report || !props.threadRef || !itemId || !legacy || Number(legacy[1]) >= 18)
+    return <HtmlRenderDocument {...props} itemId={itemId} />;
   return (
     <ReportWithSelection
       key={props.src}
@@ -50,7 +54,9 @@ export function SelectableReport({ itemId, onQuoted, ...props }: Props) {
       threadRef={props.threadRef}
       itemId={itemId}
       actions={actions}
-      onQuoted={onQuoted}
+      onCite={undefined}
+      onAskInSideChat={undefined}
+      onQuoted={props.onSelectionHandled}
     />
   );
 }

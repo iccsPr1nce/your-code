@@ -1,4 +1,6 @@
-import type { AssistantCitation, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { createContext, useLayoutEffect, useState } from "react";
 import { useGT } from "gt-react";
 import type { ComposerHandleRef } from "~/composerHandleContext";

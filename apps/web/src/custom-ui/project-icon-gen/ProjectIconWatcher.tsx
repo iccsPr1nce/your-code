@@ -44,10 +44,7 @@ export function ProjectIconWatcher() {
   const locale = useLocale();
   const masterEnabled = Boolean(enhancements.enabled);
 
-  if (locale) {
-    activeLocale = locale;
-  }
-
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register external image and toast providers for this window until it unmounts
   useEffect(() => {
     registerToastHandler((payload) => {
       toastManager.add(payload);
@@ -72,7 +69,9 @@ export function ProjectIconWatcher() {
     };
   }, []);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the menu and background generator read the last committed project list and locale
   useEffect(() => {
+    if (locale) activeLocale = locale;
     setEnhancementsEnabled(masterEnabled);
     setLatestProjects(projects);
     void handleProjectsSnapshot(projects, { locale: activeLocale });

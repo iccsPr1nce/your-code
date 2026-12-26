@@ -1,5 +1,8 @@
+import { APP_VERSION } from "~/branding";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { FrontendUpdates } from "./FrontendUpdates";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { useState } from "react";
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
@@ -67,7 +70,7 @@ export function WorkspaceSettings() {
         id="workspace-enhancements"
         title={copy.heading}
         titleAction={<Badge variant="secondary">{UI_VERSION}</Badge>}
-        description={copy.description}
+        description={copy.description.replace("{version}", APP_VERSION)}
         headerAction={
           <Button size="xs" variant="ghost" onClick={() => set(defaults)}>
             {copy.reset}
@@ -75,6 +78,8 @@ export function WorkspaceSettings() {
         }
       >
         {toggle("enabled")}
+        <FrontendUpdates />
+        {toggle("autoCheckFrontend", copy.autoCheckHint)}
       </SettingsSection>
       <SettingsSection title={copy.threads}>
         {toggle("notifications", copy.notificationsHint)}

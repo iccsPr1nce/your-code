@@ -6,7 +6,7 @@
  */
 
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { refreshProjectFaviconUrl } from "~/state/assets";

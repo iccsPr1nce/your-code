@@ -13,16 +13,12 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -37,7 +33,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react";
 import { ArrowUpRight, ChevronRight, RefreshCw } from "lucide-react";
@@ -917,7 +913,7 @@ function LimitsPanel({
             size="xs"
             variant="ghost"
             type="button"
-            
+
             aria-label={copy.resetBarSelectionHint}
             onClick={(event) => {
               event.stopPropagation();
@@ -1178,4 +1174,3 @@ function AverageLimits({
     </details>
   );
 }
-
