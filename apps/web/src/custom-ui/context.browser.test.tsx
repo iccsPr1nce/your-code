@@ -327,3 +327,60 @@ it("serializes claims and honors skip, lock and final checks", async () => {
     localStorage.removeItem(skipKey(key));
   }
 });
+
+it("keeps a working side chat visible and acknowledges only the failure that was viewed", async () => {
+  using _prefs = testPrefs();
+  using _style = settingsStyles();
+  await page.viewport(1360, 900);
+  const parent = threadWithHistory("alerts", 1);
+  const first = DateTime.makeUnsafe(now - 5000);
+  const seen = DateTime.makeUnsafe(now - 4987);
+  const failed = (lastVisitedAt: DateTime.Utc | null, again = false): FakeThread => {
+    const chat = threadWithHistory("audio", again ? 2 : 1);
+    return {
+      ...chat,
+      sideChatOf: parent.id,
+      lastVisitedAt,
+      runs: chat.runs.map((run, i) => ({
+        ...run,
+        status: "failed",
+        completedAt: i === 0 ? first : DateTime.makeUnsafe(now),
+      })),
+    };
+  };
+  const live = { ...threadWithHistory("live-side", 1), sideChatOf: parent.id };
+  const done = { ...threadWithHistory("done-side", 1), sideChatOf: parent.id };
+  using _env = installFakeEnvironment([
+    parent,
+    failed(null),
+    done,
+    { ...live, runs: live.runs.map((run) => ({ ...run, status: "running", completedAt: null })) },
+  ]);
+  await using _app = await openApp("/" + ENVIRONMENT_ID + "/" + parent.id);
+  const chats = page.getByRole("button", { name: "Chats 3" });
+  await expect.element(chats).toBeVisible();
+  const dot = (color: string) => chats.element().querySelector(".bg-" + color);
+  await expect.poll(() => dot("info")).toBeTruthy();
+  expect(dot("destructive")).toBeTruthy();
+  expect(dot("success")).toBeNull();
+  await chats.click();
+  const menu = () => document.querySelector('[data-task-menu="chat"]');
+  await expect.poll(() => menu()?.textContent).toContain("1 failed");
+  expect(dot("destructive")).toBeTruthy();
+  replaceFakeThread(failed(seen));
+  await expect.poll(() => dot("destructive")).toBeNull();
+  expect(dot("info")).toBeTruthy();
+  expect(menu()?.textContent).not.toContain("1 failed");
+  expect(menu()?.textContent).toContain("Failed");
+  expect(menu()?.querySelector(".text-destructive")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  replaceFakeThread(failed(seen, true));
+  await expect.poll(() => dot("destructive")).toBeTruthy();
+  replaceFakeThread({ ...live, lastVisitedAt: null });
+  await expect.poll(() => dot("info")).toBeNull();
+  expect(dot("success")).toBeTruthy();
+  expect(dot("destructive")).toBeTruthy();
+  replaceFakeThread(failed(DateTime.makeUnsafe(now), true));
+  await expect.poll(() => dot("destructive")).toBeNull();
+  expect(dot("success")).toBeTruthy();
+});

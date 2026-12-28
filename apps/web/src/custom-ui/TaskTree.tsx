@@ -89,7 +89,10 @@ type Row = {
   depth: number;
   chat: boolean;
   unread?: boolean;
+  unreadFailure?: boolean;
 };
+// Acknowledging a failed side chat clears the alert, not the actual run status.
+const needsFailureAlert = (row: Row) => row.state === "failed" && (!row.chat || row.unreadFailure);
 const needsUser = (s: Status) => s === "approval" || s === "user_input";
 const working = (s: Status) => s === "pending" || s === "running";
 
@@ -160,6 +163,7 @@ function Tasks({
     depth: 0,
     chat: true,
     unread: unreadSide && unreadResult(chat, visits),
+    unreadFailure: unreadResult(chat, visits, "failed"),
     name: chat.title || copy.side,
     state: chat.hasPendingApprovals
       ? "approval"
@@ -237,7 +241,14 @@ function Tasks({
     const active = items.filter((r) => working(r.state)).length + extra;
     const unread = items.filter((row) => row.unread).length;
     const waiting = items.filter((r) => needsUser(r.state)).length;
-    const failed = items.filter((r) => r.state === "failed").length;
+    const failed = items.filter(needsFailureAlert).length;
+    const indicators = [
+      unread && [unread, copy.unread, "bg-success"],
+      active && [active, copy.active, "bg-info"],
+      waiting && [waiting, copy.needsUser, "bg-warning"],
+      failed && [failed, copy.failed, "bg-destructive"],
+    ] as const;
+    const visible = indicators.filter((item) => item !== 0);
     const expanded = menu?.kind === kind;
     const pinned = expanded && menu.pinned;
     const Icon = kind === "chat" ? MessagesSquare : Bot;
@@ -270,7 +281,9 @@ function Tasks({
               data-task-trigger={kind}
               data-unread={unread || undefined}
               aria-label={label + " " + count}
-              aria-description={unread ? unread + " " + copy.unread : undefined}
+              aria-description={
+                visible.map(([n, title]) => n + " " + title).join(" · ") || undefined
+              }
               className={cn(
                 "inline-flex h-4 min-w-0 cursor-pointer items-center justify-center gap-0.5 rounded-sm px-1 text-2xs leading-none whitespace-nowrap text-secondary-label tabular-nums hover:bg-sidebar-foreground/10 hover:text-sidebar-foreground focus-visible:ring-1 focus-visible:ring-inset",
                 expanded && "bg-sidebar-foreground/10 text-sidebar-foreground",
@@ -278,18 +291,16 @@ function Tasks({
             />
           }
         >
-          {unread > 0 && (
-            <span className="size-1.5 shrink-0 rounded-full bg-success" aria-label={copy.unread} />
-          )}
-          {active || waiting || failed ? (
+          {visible.length > 0 && (
             <span
               aria-hidden
-              className={cn(
-                "size-1 shrink-0 rounded-full",
-                waiting ? "bg-warning" : failed ? "bg-destructive" : "bg-info",
-              )}
-            />
-          ) : null}
+              className={cn("grid shrink-0 gap-0.5", visible.length > 2 && "grid-cols-2")}
+            >
+              {visible.map(([, , color]) => (
+                <span key={color} className={cn("size-1.5 rounded-full", color)} />
+              ))}
+            </span>
+          )}
           <span
             className={
               both ? "hidden @min-[6.75rem]/tasks:inline" : "hidden @min-[3.25rem]/tasks:inline"
@@ -369,7 +380,7 @@ function Tasks({
                     row.unread && "text-success",
                     working(row.state) && "text-info",
                     needsUser(row.state) && "text-warning",
-                    row.state === "failed" && "text-destructive",
+                    needsFailureAlert(row) && "text-destructive",
                   )}
                 >
                   {row.unread ? copy.unread : copy.status[row.state]}

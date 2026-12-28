@@ -12,9 +12,13 @@ function key(t: EnvironmentThreadShell) {
   return scopedThreadKey(scopeThreadRef(t.environmentId, t.id));
 }
 type Visits = Readonly<Record<string, string | undefined>>;
-export function unreadResult(t: EnvironmentThreadShell, visits: Visits) {
+export function unreadResult(
+  t: EnvironmentThreadShell,
+  visits: Visits,
+  status: "completed" | "failed" = "completed",
+) {
   if (
-    t.latestRun?.status !== "completed" ||
+    t.latestRun?.status !== status ||
     !t.latestRun.completedAt ||
     threadRuntimeIsActive(t.runtime)
   )

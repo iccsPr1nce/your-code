@@ -6035,20 +6035,21 @@ index d99bf02033492a76d0702afcbb972a8c5da2fee8..b220b443ad12207490e547e109cab31d
  
  export const threadPopoutsSupported = isElectron;
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cda5884787 100644
+index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..de0e5da67f925064e80c4e8e2b27548fb608a9ca 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
-@@ -237,6 +237,9 @@ function run(
+@@ -237,6 +237,10 @@ function run(
  }
  
  export interface FakeThread {
 +  readonly pinnedAt?: DateTime.Utc;
 +  /** Timestamp of the latest activity reported in the thread list. */
 +  readonly activityAt?: DateTime.Utc;
++  readonly lastVisitedAt?: DateTime.Utc | null;
    /** Makes this a side chat of that thread. */
    readonly sideChatOf?: ThreadId;
    /** Makes this a subagent the provider started under that thread, which takes no messages. */
-@@ -253,6 +256,7 @@ export interface FakeThread {
+@@ -253,6 +257,7 @@ export interface FakeThread {
    readonly modelSelection?: ModelSelection;
    /** The first is the thread's active provider thread. */
    readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
@@ -6056,7 +6057,7 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
    readonly issues?: OrchestrationV2ThreadShell["issues"];
    readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
    /** Makes this a thread a linked environment's agent started, delegated from that thread. */
-@@ -320,17 +324,18 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+@@ -320,21 +325,23 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
      createdBy: thread.providerSubagentOf ? "agent" : "user",
      creationSource: thread.providerSubagentOf ? "provider" : "web",
      latestRunId: latest?.id ?? null,
@@ -6064,7 +6065,8 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
 +    activeRunId: latest?.status === "running" ? latest.id : null,
      // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
 -    status: latest ? "completed" : "idle",
-+    status: latest?.status === "running" ? "running" : latest ? "completed" : "idle",
++    status: latest?.status ?? "idle",
++    ...(latest?.status === "failed" ? { latestRunCompletedAt: latest.completedAt } : {}),
      pendingRuntimeRequest: null,
      latestVisibleMessage: null,
 -    latestUserMessageAt: AT,
@@ -6079,7 +6081,21 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
      archivedAt: null,
      settledOverride: thread.olderSettled ? "settled" : null,
      settledAt: thread.olderSettled ? AT : null,
-@@ -383,7 +388,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
+-    lastVisitedAt: AT,
++    lastVisitedAt: thread.lastVisitedAt === undefined ? AT : thread.lastVisitedAt,
+     deletedAt: null,
+     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+   };
+@@ -374,7 +381,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
+       archivedAt: null,
+       settledOverride: shell.settledOverride,
+       settledAt: shell.settledAt,
+-      lastVisitedAt: AT,
++      lastVisitedAt: shell.lastVisitedAt ?? null,
+       deletedAt: thread.deleted ? AT : null,
+     },
+     runs: [...thread.runs],
+@@ -383,7 +390,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
      subagents: [],
      providerSessions: [],
      providerThreads: [...(thread.providerThreads ?? [])],
@@ -6088,7 +6104,7 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
      runtimeRequests: [...(thread.runtimeRequests ?? [])],
      messages: [],
      plans: [],
-@@ -471,9 +476,12 @@ const handlers: Record<string, RpcHandler> = {
+@@ -471,9 +478,12 @@ const handlers: Record<string, RpcHandler> = {
        if (acceptCommands && !holdCommand(command)) {
          if (command.type !== "thread.fork" || shellSubscriber === null)
            return Effect.succeed({ sequence: sequence + 1 });
@@ -6102,7 +6118,7 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
            ...(command.sideChat ? { sideChatOf: command.sourceThreadId } : {}),
            runs: [],
            items: [],
-@@ -622,6 +630,7 @@ export function installFakeEnvironment(
+@@ -622,6 +632,7 @@ export function installFakeEnvironment(
      /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
      readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
      readonly providers?: ReadonlyArray<unknown>;
@@ -6110,7 +6126,7 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
      readonly settings?: Record<string, unknown>;
      readonly scratchWorkspaceRoot?: string;
      /** Groups the project with its copy on another machine. */
-@@ -638,6 +647,12 @@ export function installFakeEnvironment(
+@@ -638,6 +649,12 @@ export function installFakeEnvironment(
      ),
      keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
    };
@@ -6123,7 +6139,7 @@ index 3314b5186c4154a1c3f84dd52ca9115d77d78f71..241e60b106f38d028e8e29fa6f2224cd
    dispatched = [];
    acceptCommands = options?.acceptCommands === true;
    projects = [
-@@ -685,6 +700,28 @@ export function installFakeEnvironment(
+@@ -685,6 +702,28 @@ export function installFakeEnvironment(
  
  /** Answers the oldest unanswered command with the server's rejection. */
  /** Delivers a live event to the open thread's subscription, as the server streams one. */
